@@ -188,6 +188,7 @@ export function VentasView({
         totalCount={total}
         page={page}
         pageSize={pageSize}
+        getRowHref={(d) => `/ventas/${d.id}`}
         searchPlaceholder="Buscar por número o notas..."
         emptyTitle="Sin documentos en este emisor"
         emptyDescription="Crea tu primer presupuesto o factura para iniciar el flujo comercial."
@@ -231,7 +232,7 @@ export function VentasView({
             <div className="space-y-2">
               <Label>Tipo</Label>
               <Select value={tipo} onValueChange={(v) => v && setTipo(v as TipoDoc)}>
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -262,7 +263,7 @@ export function VentasView({
               value={clienteId || "none"}
               onValueChange={(v) => setClienteId(!v || v === "none" ? "" : v)}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Selecciona cliente" />
               </SelectTrigger>
               <SelectContent>
@@ -282,7 +283,7 @@ export function VentasView({
               value={regimen}
               onValueChange={(v) => v && setRegimen(v as RegimenFiscal)}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

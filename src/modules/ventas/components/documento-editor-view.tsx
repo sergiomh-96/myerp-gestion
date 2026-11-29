@@ -350,8 +350,8 @@ export function DocumentoEditorView({
 
               {!inmutable ? (
                 <form onSubmit={handleAddLinea} className="space-y-3 border-t pt-4">
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div className="space-y-1">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="min-w-0 space-y-1">
                       <Label className="text-xs">Artículo del catálogo (opcional)</Label>
                       <Select
                         value={articuloId || "custom"}
@@ -370,7 +370,7 @@ export function DocumentoEditorView({
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="space-y-1">
+                    <div className="min-w-0 space-y-1">
                       <Label className="text-xs">Descripción *</Label>
                       <Input
                         value={descripcion}

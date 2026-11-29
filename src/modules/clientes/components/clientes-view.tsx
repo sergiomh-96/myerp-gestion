@@ -213,6 +213,7 @@ export function ClientesView({
         totalCount={total}
         page={page}
         pageSize={pageSize}
+        getRowHref={(c) => `/clientes/${c.id}`}
         searchPlaceholder="Buscar por nombre, NIF o email..."
         emptyTitle="Sin clientes todavía"
         emptyDescription="Crea tu primer cliente o importa un CSV para comenzar."

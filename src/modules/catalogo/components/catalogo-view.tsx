@@ -40,6 +40,12 @@ const TIPO_LABELS: Record<TipoArticulo, string> = {
   servicio: "Servicio",
 };
 
+const TRAZA_LABELS: Record<TipoTraza, string> = {
+  ninguna: "Sin trazabilidad",
+  lote: "Por lote",
+  serie: "Por nº de serie / MAC",
+};
+
 interface CatalogoViewProps {
   items: ArticuloConCoste[];
   total: number;
@@ -234,6 +240,7 @@ export function CatalogoView({
         totalCount={total}
         page={page}
         pageSize={pageSize}
+        getRowHref={(a) => `/catalogo/${a.id}`}
         searchPlaceholder="Buscar por referencia o nombre..."
         emptyTitle="Catálogo vacío"
         emptyDescription="Añade tus dispositivos, componentes o servicios para empezar."
@@ -277,8 +284,8 @@ export function CatalogoView({
             <div className="space-y-2">
               <Label>Tipo</Label>
               <Select value={tipo} onValueChange={(v) => v && setTipo(v as TipoArticulo)}>
-                <SelectTrigger>
-                  <SelectValue />
+                <SelectTrigger className="w-full">
+                  <SelectValue>{TIPO_LABELS[tipo]}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="compraventa">Compraventa</SelectItem>
@@ -341,8 +348,8 @@ export function CatalogoView({
               <div className="space-y-2">
                 <Label>Trazabilidad</Label>
                 <Select value={traza} onValueChange={(v) => v && setTraza(v as TipoTraza)}>
-                  <SelectTrigger>
-                    <SelectValue />
+                  <SelectTrigger className="w-full">
+                    <SelectValue>{TRAZA_LABELS[traza]}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ninguna">Sin trazabilidad</SelectItem>
@@ -358,8 +365,12 @@ export function CatalogoView({
                 value={ivaId || "none"}
                 onValueChange={(v) => setIvaId(!v || v === "none" ? "" : v)}
               >
-                <SelectTrigger>
-                  <SelectValue placeholder="IVA por defecto" />
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="IVA por defecto">
+                    {ivaId
+                      ? (ivas.find((i) => i.id === ivaId)?.nombre ?? "IVA seleccionado")
+                      : "Por defecto"}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Por defecto</SelectItem>

@@ -37,14 +37,14 @@ export function FormSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       {trigger ? <SheetTrigger render={trigger} /> : null}
-      <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+      <SheetContent className="w-full overflow-y-auto sm:max-w-[480px] data-[side=right]:sm:max-w-[480px]">
         <SheetHeader>
           <SheetTitle>{title}</SheetTitle>
           {description ? (
             <SheetDescription>{description}</SheetDescription>
           ) : null}
         </SheetHeader>
-        <div className="mt-6 px-1 pb-6">{children}</div>
+        <div className="mt-4 px-4 pb-6">{children}</div>
       </SheetContent>
     </Sheet>
   );

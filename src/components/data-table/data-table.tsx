@@ -41,6 +41,7 @@ interface DataTableProps<TData> {
   emptyAction?: React.ReactNode;
   toolbarExtra?: React.ReactNode;
   renderMobileCard?: (row: TData) => React.ReactNode;
+  getRowHref?: (row: TData) => string;
 }
 
 export function DataTable<TData>({
@@ -56,6 +57,7 @@ export function DataTable<TData>({
   emptyAction,
   toolbarExtra,
   renderMobileCard,
+  getRowHref,
 }: DataTableProps<TData>) {
   const router = useRouter();
   const pathname = usePathname();
@@ -195,18 +197,43 @@ export function DataTable<TData>({
                 ))}
               </TableHeader>
               <TableBody>
-                {table.getRowModel().rows.map((row) => (
-                  <TableRow key={row.id} className="group">
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id}>
-                        {flexRender(
-                          cell.column.columnDef.cell,
-                          cell.getContext(),
-                        )}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
+                {table.getRowModel().rows.map((row) => {
+                  const href = getRowHref?.(row.original);
+                  return (
+                    <TableRow
+                      key={row.id}
+                      className={
+                        href
+                          ? "group cursor-pointer hover:bg-muted/60"
+                          : "group"
+                      }
+                      onClick={
+                        href
+                          ? (e) => {
+                              const target = e.target as HTMLElement | null;
+                              if (
+                                target?.closest(
+                                  "a, button, input, select, textarea, [role='menuitem']",
+                                )
+                              ) {
+                                return;
+                              }
+                              router.push(href);
+                            }
+                          : undefined
+                      }
+                    >
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id}>
+                          {flexRender(
+                            cell.column.columnDef.cell,
+                            cell.getContext(),
+                          )}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
