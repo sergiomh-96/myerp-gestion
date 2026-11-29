@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-db:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests unitarios (Vitest)
+        run: npm test
+
+      - name: Iniciar Supabase local
+        run: npx supabase start
+
+      - name: Resetear BD y aplicar migraciones + seed
+        run: npm run db:reset
+
+      - name: Tests pgTAP (RLS y numeración)
+        run: npm run db:test
+
+      - name: Verificar tipos autogenerados sincronizados
+        run: |
+          npm run db:types
+          git diff --exit-code src/types/database.types.ts
+
+      - name: Build de producción Next.js
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
