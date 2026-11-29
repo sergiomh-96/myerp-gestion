@@ -13,6 +13,7 @@ const LINKS = [
   { href: "/configuracion/formas-pago", label: es.configNav.formasPago },
   { href: "/configuracion/usuarios", label: es.configNav.usuarios },
   { href: "/configuracion/roles", label: es.configNav.roles },
+  { href: "/configuracion/integraciones", label: "Integraciones" },
 ];
 
 export function ConfigNavTabs() {

@@ -199,6 +199,23 @@ export function DocumentoEditorView({
             Ver PDF
           </Button>
 
+          {inmutable ? (
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={
+                <a
+                  href={`/api/documentos/${documento.id}/facturae`}
+                  target="_blank"
+                  rel="noreferrer"
+                />
+              }
+            >
+              XML Facturae
+            </Button>
+          ) : null}
+
           {documento.tipo === "presupuesto" ? (
             <>
               <Button

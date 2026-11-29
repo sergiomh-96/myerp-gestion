@@ -1879,6 +1879,158 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      pedidos_compra: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          emisor_id: string;
+          proveedor_id: string;
+          almacen_destino_id: string;
+          codigo: string;
+          estado: Database["public"]["Enums"]["estado_pedido_compra"];
+          fecha_pedido: string;
+          fecha_prevista: string | null;
+          base_imponible: number;
+          total_iva: number;
+          total: number;
+          notas: string | null;
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          emisor_id: string;
+          proveedor_id: string;
+          almacen_destino_id: string;
+          codigo: string;
+          estado?: Database["public"]["Enums"]["estado_pedido_compra"];
+          fecha_pedido?: string;
+          fecha_prevista?: string | null;
+          base_imponible?: number;
+          total_iva?: number;
+          total?: number;
+          notas?: string | null;
+        };
+        Update: {
+          estado?: Database["public"]["Enums"]["estado_pedido_compra"];
+          notas?: string | null;
+          eliminado_en?: string | null;
+        };
+        Relationships: [];
+      };
+      pedidos_compra_lineas: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          pedido_compra_id: string;
+          articulo_id: string;
+          descripcion: string;
+          cantidad_pedida: number;
+          cantidad_recibida: number;
+          coste_unitario: number;
+          iva_pct: number;
+          base_linea: number;
+          cuota_iva: number;
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          pedido_compra_id: string;
+          articulo_id: string;
+          descripcion: string;
+          cantidad_pedida: number;
+          coste_unitario?: number;
+          iva_pct?: number;
+        };
+        Update: {
+          cantidad_recibida?: number;
+          eliminado_en?: string | null;
+        };
+        Relationships: [];
+      };
+      integraciones_config: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          proveedor: "shopify" | "meta_ads" | "gmail" | "banca";
+          emisor_defecto_id: string | null;
+          activa: boolean;
+          ajustes: Json;
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          proveedor: "shopify" | "meta_ads" | "gmail" | "banca";
+          emisor_defecto_id?: string | null;
+          activa?: boolean;
+          ajustes?: Json;
+        };
+        Update: {
+          emisor_defecto_id?: string | null;
+          activa?: boolean;
+          ajustes?: Json;
+        };
+        Relationships: [];
+      };
+      webhook_eventos: {
+        Row: {
+          id: string;
+          organizacion_id: string | null;
+          proveedor: string;
+          evento_id: string;
+          topic: string | null;
+          payload: Json;
+          estado: "pendiente" | "procesado" | "fallido";
+          error_mensaje: string | null;
+          procesado_en: string | null;
+          creado_en: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      movimientos_bancarios: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          emisor_id: string;
+          cuenta_bancaria_id: string;
+          fecha: string;
+          concepto: string;
+          importe: number;
+          referencia: string | null;
+          conciliado: boolean;
+          cobro_pago_id: string | null;
+          creado_en: string;
+          creado_por: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          emisor_id: string;
+          cuenta_bancaria_id: string;
+          fecha: string;
+          concepto: string;
+          importe: number;
+          referencia?: string | null;
+        };
+        Update: {
+          conciliado?: boolean;
+          cobro_pago_id?: string | null;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -2009,6 +2161,23 @@ export type Database = {
           cantidad_consumida: number;
         }[];
       };
+      fn_recibir_pedido_compra: {
+        Args: { p_pedido_id: string; p_codigo_lote?: string | null };
+        Returns: Database["public"]["Tables"]["pedidos_compra"]["Row"];
+      };
+      fn_reposicion_sugerida: {
+        Args: { p_organizacion_id: string };
+        Returns: {
+          articulo_id: string;
+          referencia: string;
+          nombre: string;
+          stock_disponible: number;
+          stock_minimo: number;
+          necesidad_of: number;
+          en_pedido_compra: number;
+          cantidad_sugerida: number;
+        }[];
+      };
     };
     Enums: {
       estado_cliente: "potencial" | "activo" | "inactivo";
@@ -2030,6 +2199,12 @@ export type Database = {
         | "en_curso"
         | "terminada"
         | "cancelada";
+      estado_pedido_compra:
+        | "borrador"
+        | "enviado"
+        | "recibido_parcial"
+        | "recibido"
+        | "cancelado";
       estado_vencimiento: "pendiente" | "parcial" | "cobrado" | "vencido" | "impagado";
       regimen_emisor: "autonomo" | "sociedad";
       regimen_fiscal_cliente:

@@ -31,11 +31,11 @@ const NAV_ITEMS: NavItemConfig[] = [
   { key: "clientes", label: es.nav.clientes, href: "/clientes", modulo: "clientes", implementado: true },
   { key: "catalogo", label: es.nav.catalogo, href: "/catalogo", modulo: "catalogo", implementado: true },
   { key: "ventas", label: es.nav.ventas, href: "/ventas", modulo: "ventas", implementado: true },
-  { key: "compras", label: es.nav.compras, href: "/compras", modulo: "compras", implementado: false },
+  { key: "compras", label: es.nav.compras, href: "/compras", modulo: "compras", implementado: true },
   { key: "stock", label: es.nav.stock, href: "/stock", modulo: "stock", implementado: true },
   { key: "produccion", label: es.nav.produccion, href: "/produccion", modulo: "produccion", implementado: true },
   { key: "finanzas", label: es.nav.finanzas, href: "/finanzas", modulo: "finanzas", implementado: true },
-  { key: "informes", label: es.nav.informes, href: "/informes", modulo: "informes", implementado: false },
+  { key: "informes", label: es.nav.informes, href: "/informes", modulo: "informes", implementado: true },
   { key: "configuracion", label: es.nav.configuracion, href: "/configuracion/organizacion", modulo: "configuracion", implementado: true },
 ];
 
