@@ -2031,6 +2031,64 @@ export type Database = {
         };
         Relationships: [];
       };
+      cuentas_contables: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          codigo: string;
+          nombre: string;
+          naturaleza: "activo" | "pasivo" | "patrimonio" | "gasto" | "ingreso";
+          activa: boolean;
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          codigo: string;
+          nombre: string;
+          naturaleza: "activo" | "pasivo" | "patrimonio" | "gasto" | "ingreso";
+          activa?: boolean;
+        };
+        Update: {
+          nombre?: string;
+          activa?: boolean;
+        };
+        Relationships: [];
+      };
+      asientos: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          emisor_id: string;
+          numero_asiento: number;
+          fecha: string;
+          concepto: string;
+          origen_tipo: string | null;
+          origen_id: string | null;
+          creado_en: string;
+          creado_por: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      apuntes: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          asiento_id: string;
+          cuenta_id: string;
+          descripcion: string | null;
+          debe: number;
+          haber: number;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -2177,6 +2235,14 @@ export type Database = {
           en_pedido_compra: number;
           cantidad_sugerida: number;
         }[];
+      };
+      fn_generar_asientos_retroactivos: {
+        Args: { p_organizacion_id: string; p_emisor_id: string };
+        Returns: number;
+      };
+      fn_contabilizar_factura_venta: {
+        Args: { p_documento_id: string };
+        Returns: string | null;
       };
     };
     Enums: {
