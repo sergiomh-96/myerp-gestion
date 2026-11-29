@@ -14,8 +14,8 @@ export function MobileBottomNav({ puedeConfiguracion }: MobileBottomNavProps) {
 
   const items = [
     { label: "Inicio", href: "/panel", icon: LayoutDashboard, enabled: true },
-    { label: "Ventas", href: "/panel", icon: FileText, enabled: false },
-    { label: "Stock", href: "/panel", icon: Warehouse, enabled: false },
+    { label: "Ventas", href: "/ventas", icon: FileText, enabled: true },
+    { label: "Stock", href: "/stock", icon: Warehouse, enabled: true },
     {
       label: puedeConfiguracion ? "Ajustes" : "Más",
       href: puedeConfiguracion ? "/configuracion/organizacion" : "/panel",

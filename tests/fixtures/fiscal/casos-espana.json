@@ -1,0 +1,68 @@
+[
+  {
+    "nombre": "IVA general 21% con descuento por línea e IRPF 15%",
+    "regimenFiscal": "iva_general",
+    "aplicaIrpf": true,
+    "irpfPct": 15,
+    "lineas": [
+      { "cantidad": 2, "precioUnitario": 100, "descuentoPct": 10, "ivaPct": 21 }
+    ],
+    "esperado": {
+      "baseImponible": "180.00",
+      "totalIva": "37.80",
+      "totalRecargo": "0.00",
+      "totalIrpf": "27.00",
+      "total": "190.80"
+    }
+  },
+  {
+    "nombre": "Recargo de equivalencia 21% + 5.2% y 10% + 1.4%",
+    "regimenFiscal": "recargo_equivalencia",
+    "aplicaIrpf": false,
+    "irpfPct": 0,
+    "lineas": [
+      { "cantidad": 5, "precioUnitario": 40, "descuentoPct": 0, "ivaPct": 21, "recargoPct": 5.2 },
+      { "cantidad": 2, "precioUnitario": 50, "descuentoPct": 0, "ivaPct": 10, "recargoPct": 1.4 }
+    ],
+    "esperado": {
+      "baseImponible": "300.00",
+      "totalIva": "52.00",
+      "totalRecargo": "11.80",
+      "totalIrpf": "0.00",
+      "total": "363.80"
+    }
+  },
+  {
+    "nombre": "Operación intracomunitaria exenta de IVA",
+    "regimenFiscal": "intracomunitario",
+    "aplicaIrpf": false,
+    "irpfPct": 0,
+    "lineas": [
+      { "cantidad": 10, "precioUnitario": 89.5, "descuentoPct": 5, "ivaPct": 21 }
+    ],
+    "esperado": {
+      "baseImponible": "850.25",
+      "totalIva": "0.00",
+      "totalRecargo": "0.00",
+      "totalIrpf": "0.00",
+      "total": "850.25"
+    }
+  },
+  {
+    "nombre": "Factura rectificativa negativa con línea opcional ignorada",
+    "regimenFiscal": "iva_general",
+    "aplicaIrpf": false,
+    "irpfPct": 0,
+    "lineas": [
+      { "cantidad": -1, "precioUnitario": 100, "descuentoPct": 0, "ivaPct": 21 },
+      { "cantidad": 1, "precioUnitario": 50, "descuentoPct": 0, "ivaPct": 21, "esOpcional": true }
+    ],
+    "esperado": {
+      "baseImponible": "-100.00",
+      "totalIva": "-21.00",
+      "totalRecargo": "0.00",
+      "totalIrpf": "0.00",
+      "total": "-121.00"
+    }
+  }
+]

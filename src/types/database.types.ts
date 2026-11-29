@@ -1369,6 +1369,516 @@ export type Database = {
         };
         Relationships: [];
       };
+      documentos_venta: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          emisor_id: string;
+          cliente_id: string | null;
+          tipo: Database["public"]["Enums"]["tipo_documento_venta"];
+          serie_id: string | null;
+          numero: number | null;
+          codigo_formateado: string | null;
+          estado: Database["public"]["Enums"]["estado_documento_venta"];
+          fecha_emision: string;
+          fecha_validez: string | null;
+          divisa: string;
+          forma_pago_id: string | null;
+          plazo_pago_id: string | null;
+          regimen_fiscal: Database["public"]["Enums"]["regimen_fiscal_cliente"];
+          aplica_irpf: boolean;
+          irpf_pct: number;
+          observaciones: string | null;
+          notas_internas: string | null;
+          presupuesto_raiz_id: string | null;
+          version: number;
+          documento_origen_id: string | null;
+          factura_rectificada_id: string | null;
+          motivo_rectificacion: string | null;
+          snapshot_emisor: Json | null;
+          snapshot_cliente: Json | null;
+          pdf_path: string | null;
+          subtotal_bruto: number;
+          total_descuento: number;
+          base_imponible: number;
+          total_iva: number;
+          total_recargo: number;
+          total_irpf: number;
+          total: number;
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          emisor_id: string;
+          cliente_id?: string | null;
+          tipo: Database["public"]["Enums"]["tipo_documento_venta"];
+          serie_id?: string | null;
+          numero?: number | null;
+          codigo_formateado?: string | null;
+          estado?: Database["public"]["Enums"]["estado_documento_venta"];
+          fecha_emision?: string;
+          fecha_validez?: string | null;
+          divisa?: string;
+          forma_pago_id?: string | null;
+          plazo_pago_id?: string | null;
+          regimen_fiscal?: Database["public"]["Enums"]["regimen_fiscal_cliente"];
+          aplica_irpf?: boolean;
+          irpf_pct?: number;
+          observaciones?: string | null;
+          notas_internas?: string | null;
+          presupuesto_raiz_id?: string | null;
+          version?: number;
+          documento_origen_id?: string | null;
+          factura_rectificada_id?: string | null;
+          motivo_rectificacion?: string | null;
+          snapshot_emisor?: Json | null;
+          snapshot_cliente?: Json | null;
+          pdf_path?: string | null;
+          subtotal_bruto?: number;
+          total_descuento?: number;
+          base_imponible?: number;
+          total_iva?: number;
+          total_recargo?: number;
+          total_irpf?: number;
+          total?: number;
+          creado_en?: string;
+          actualizado_en?: string;
+          creado_por?: string | null;
+          eliminado_en?: string | null;
+        };
+        Update: {
+          cliente_id?: string | null;
+          serie_id?: string | null;
+          estado?: Database["public"]["Enums"]["estado_documento_venta"];
+          fecha_emision?: string;
+          fecha_validez?: string | null;
+          forma_pago_id?: string | null;
+          plazo_pago_id?: string | null;
+          regimen_fiscal?: Database["public"]["Enums"]["regimen_fiscal_cliente"];
+          aplica_irpf?: boolean;
+          irpf_pct?: number;
+          observaciones?: string | null;
+          notas_internas?: string | null;
+          pdf_path?: string | null;
+          eliminado_en?: string | null;
+        };
+        Relationships: [];
+      };
+      documento_lineas: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          documento_id: string;
+          partida_id: string | null;
+          articulo_id: string | null;
+          variante_id: string | null;
+          descripcion: string;
+          es_texto: boolean;
+          es_opcional: boolean;
+          cantidad: number;
+          unidad: string;
+          precio_unitario: number;
+          descuento_pct: number;
+          iva_pct: number;
+          recargo_pct: number;
+          base_linea: number;
+          cuota_iva: number;
+          cuota_recargo: number;
+          total_linea: number;
+          orden: number;
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          documento_id: string;
+          partida_id?: string | null;
+          articulo_id?: string | null;
+          variante_id?: string | null;
+          descripcion: string;
+          es_texto?: boolean;
+          es_opcional?: boolean;
+          cantidad?: number;
+          unidad?: string;
+          precio_unitario?: number;
+          descuento_pct?: number;
+          iva_pct?: number;
+          recargo_pct?: number;
+          orden?: number;
+        };
+        Update: {
+          descripcion?: string;
+          es_texto?: boolean;
+          es_opcional?: boolean;
+          cantidad?: number;
+          precio_unitario?: number;
+          descuento_pct?: number;
+          iva_pct?: number;
+          recargo_pct?: number;
+          orden?: number;
+          eliminado_en?: string | null;
+        };
+        Relationships: [];
+      };
+      documento_impuestos: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          documento_id: string;
+          iva_pct: number;
+          recargo_pct: number;
+          base_imponible: number;
+          cuota_iva: number;
+          cuota_recargo: number;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      registros_facturacion: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          emisor_id: string;
+          documento_id: string;
+          secuencia: number;
+          codigo_factura: string;
+          fecha_emision: string;
+          total_factura: number;
+          hash_anterior: string | null;
+          hash_actual: string;
+          qr_payload: string;
+          fecha_hora_generacion: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      cuentas_bancarias: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          emisor_id: string;
+          nombre: string;
+          iban: string;
+          saldo_inicial: number;
+          activa: boolean;
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          emisor_id: string;
+          nombre: string;
+          iban: string;
+          saldo_inicial?: number;
+          activa?: boolean;
+        };
+        Update: {
+          nombre?: string;
+          iban?: string;
+          saldo_inicial?: number;
+          activa?: boolean;
+          eliminado_en?: string | null;
+        };
+        Relationships: [];
+      };
+      gastos: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          emisor_id: string;
+          proveedor_id: string | null;
+          proveedor_nombre: string;
+          proveedor_nif: string | null;
+          categoria: string;
+          numero_factura: string | null;
+          fecha: string;
+          base_imponible: number;
+          iva_pct: number;
+          cuota_iva: number;
+          irpf_pct: number;
+          cuota_irpf: number;
+          total: number;
+          iva_deducible: boolean;
+          estado: string;
+          archivo_path: string | null;
+          notas: string | null;
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          emisor_id: string;
+          proveedor_id?: string | null;
+          proveedor_nombre: string;
+          proveedor_nif?: string | null;
+          categoria?: string;
+          numero_factura?: string | null;
+          fecha?: string;
+          base_imponible: number;
+          iva_pct?: number;
+          cuota_iva: number;
+          irpf_pct?: number;
+          cuota_irpf?: number;
+          total: number;
+          iva_deducible?: boolean;
+          estado?: string;
+          notas?: string | null;
+        };
+        Update: {
+          estado?: string;
+          notas?: string | null;
+          eliminado_en?: string | null;
+        };
+        Relationships: [];
+      };
+      vencimientos: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          emisor_id: string;
+          tipo: Database["public"]["Enums"]["tipo_vencimiento"];
+          documento_venta_id: string | null;
+          gasto_id: string | null;
+          cliente_id: string | null;
+          concepto: string;
+          fecha_vencimiento: string;
+          importe: number;
+          importe_pagado: number;
+          estado: Database["public"]["Enums"]["estado_vencimiento"];
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          emisor_id: string;
+          tipo?: Database["public"]["Enums"]["tipo_vencimiento"];
+          documento_venta_id?: string | null;
+          gasto_id?: string | null;
+          cliente_id?: string | null;
+          concepto: string;
+          fecha_vencimiento: string;
+          importe: number;
+        };
+        Update: {
+          estado?: Database["public"]["Enums"]["estado_vencimiento"];
+          eliminado_en?: string | null;
+        };
+        Relationships: [];
+      };
+      cobros_pagos: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          emisor_id: string;
+          vencimiento_id: string;
+          cuenta_bancaria_id: string | null;
+          forma_pago_id: string | null;
+          tipo: Database["public"]["Enums"]["tipo_vencimiento"];
+          fecha: string;
+          importe: number;
+          referencia: string | null;
+          notas: string | null;
+          creado_en: string;
+          creado_por: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      almacenes: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          codigo: string;
+          nombre: string;
+          tipo: Database["public"]["Enums"]["tipo_almacen"];
+          direccion: string | null;
+          activo: boolean;
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          codigo: string;
+          nombre: string;
+          tipo?: Database["public"]["Enums"]["tipo_almacen"];
+          direccion?: string | null;
+          activo?: boolean;
+        };
+        Update: {
+          nombre?: string;
+          tipo?: Database["public"]["Enums"]["tipo_almacen"];
+          direccion?: string | null;
+          activo?: boolean;
+          eliminado_en?: string | null;
+        };
+        Relationships: [];
+      };
+      lotes: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          articulo_id: string;
+          variante_id: string | null;
+          codigo: string;
+          proveedor_id: string | null;
+          fecha_recepcion: string;
+          fecha_caducidad: string | null;
+          notas: string | null;
+          creado_en: string;
+          creado_por: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          articulo_id: string;
+          variante_id?: string | null;
+          codigo: string;
+          proveedor_id?: string | null;
+          fecha_recepcion?: string;
+          fecha_caducidad?: string | null;
+          notas?: string | null;
+        };
+        Update: {
+          notas?: string | null;
+        };
+        Relationships: [];
+      };
+      movimientos_stock: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          articulo_id: string;
+          variante_id: string | null;
+          almacen_id: string;
+          ubicacion_id: string | null;
+          lote_id: string | null;
+          serie_id: string | null;
+          cantidad: number;
+          coste_unitario: number;
+          tipo: Database["public"]["Enums"]["tipo_movimiento_stock"];
+          origen_tipo: string | null;
+          origen_id: string | null;
+          notas: string | null;
+          creado_en: string;
+          creado_por: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          articulo_id: string;
+          variante_id?: string | null;
+          almacen_id: string;
+          ubicacion_id?: string | null;
+          lote_id?: string | null;
+          serie_id?: string | null;
+          cantidad: number;
+          coste_unitario?: number;
+          tipo: Database["public"]["Enums"]["tipo_movimiento_stock"];
+          origen_tipo?: string | null;
+          origen_id?: string | null;
+          notas?: string | null;
+        };
+        Update: never;
+        Relationships: [];
+      };
+      existencias: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          articulo_id: string;
+          variante_id: string | null;
+          almacen_id: string;
+          fisico: number;
+          reservado: number;
+          disponible: number;
+          coste_medio: number;
+          actualizado_en: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      ordenes_fabricacion: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          codigo: string;
+          articulo_id: string;
+          variante_id: string | null;
+          escandallo_id: string;
+          cantidad: number;
+          almacen_origen_id: string;
+          almacen_destino_id: string;
+          estado: Database["public"]["Enums"]["estado_orden_fabricacion"];
+          lote_salida_id: string | null;
+          fecha_prevista: string | null;
+          fecha_fin: string | null;
+          notas: string | null;
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          codigo: string;
+          articulo_id: string;
+          variante_id?: string | null;
+          escandallo_id: string;
+          cantidad: number;
+          almacen_origen_id: string;
+          almacen_destino_id: string;
+          estado?: Database["public"]["Enums"]["estado_orden_fabricacion"];
+          fecha_prevista?: string | null;
+          notas?: string | null;
+        };
+        Update: {
+          estado?: Database["public"]["Enums"]["estado_orden_fabricacion"];
+          notas?: string | null;
+          eliminado_en?: string | null;
+        };
+        Relationships: [];
+      };
+      trazabilidad_consumos: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          orden_fabricacion_id: string;
+          lote_final_id: string | null;
+          serie_final_id: string | null;
+          articulo_componente_id: string;
+          lote_componente_id: string | null;
+          cantidad_consumida: number;
+          creado_en: string;
+          creado_por: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -1380,6 +1890,17 @@ export type Database = {
           coste_indirecto: number;
           coste_unitario: number;
         }[];
+      };
+      fn_calcular_documento: {
+        Args: { p_documento_id: string };
+        Returns: Database["public"]["Tables"]["documentos_venta"]["Row"];
+      };
+      fn_convertir_documento: {
+        Args: {
+          p_origen_id: string;
+          p_tipo_destino: Database["public"]["Enums"]["tipo_documento_venta"];
+        };
+        Returns: string;
       };
       fn_crear_organizacion: {
         Args: { p_nombre: string; p_nif?: string | null; p_owner?: string | null };
@@ -1397,6 +1918,10 @@ export type Database = {
           cantidad: number;
           merma_pct: number;
         }[];
+      };
+      fn_emitir_factura: {
+        Args: { p_documento_id: string };
+        Returns: Database["public"]["Tables"]["documentos_venta"]["Row"];
       };
       fn_es_miembro: {
         Args: { p_org: string };
@@ -1429,6 +1954,17 @@ export type Database = {
         Args: { p_emisor: string };
         Returns: boolean;
       };
+      fn_registrar_cobro_pago: {
+        Args: {
+          p_vencimiento_id: string;
+          p_importe: number;
+          p_fecha?: string;
+          p_cuenta_bancaria_id?: string | null;
+          p_forma_pago_id?: string | null;
+          p_referencia?: string | null;
+        };
+        Returns: Database["public"]["Tables"]["vencimientos"]["Row"];
+      };
       fn_reservar_numero: {
         Args: { p_serie_id: string };
         Returns: { numero: number; codigo_formateado: string }[];
@@ -1437,11 +1973,64 @@ export type Database = {
         Args: { p_org: string; p_modulo: string; p_accion: string };
         Returns: boolean;
       };
+      fn_terminar_orden_fabricacion: {
+        Args: { p_of_id: string; p_codigo_lote_salida: string };
+        Returns: string;
+      };
+      fn_traspaso_stock: {
+        Args: {
+          p_organizacion_id: string;
+          p_articulo_id: string;
+          p_almacen_origen_id: string;
+          p_almacen_dest_id: string;
+          p_cantidad: number;
+          p_lote_id?: string | null;
+          p_notas?: string | null;
+        };
+        Returns: boolean;
+      };
+      fn_trazabilidad_hacia_atras: {
+        Args: { p_lote_id: string };
+        Returns: {
+          orden_codigo: string;
+          componente_referencia: string;
+          componente_nombre: string;
+          lote_componente: string;
+          cantidad_consumida: number;
+        }[];
+      };
+      fn_trazabilidad_hacia_delante: {
+        Args: { p_lote_componente_id: string };
+        Returns: {
+          orden_codigo: string;
+          producto_referencia: string;
+          producto_nombre: string;
+          lote_final: string;
+          cantidad_consumida: number;
+        }[];
+      };
     };
     Enums: {
       estado_cliente: "potencial" | "activo" | "inactivo";
+      estado_documento_venta:
+        | "borrador"
+        | "enviado"
+        | "aceptado"
+        | "rechazado"
+        | "caducado"
+        | "confirmado"
+        | "entregado"
+        | "emitida"
+        | "anulada";
       estado_escandallo: "borrador" | "vigente" | "obsoleto";
       estado_miembro: "invitado" | "activo" | "desactivado";
+      estado_orden_fabricacion:
+        | "borrador"
+        | "confirmada"
+        | "en_curso"
+        | "terminada"
+        | "cancelada";
+      estado_vencimiento: "pendiente" | "parcial" | "cobrado" | "vencido" | "impagado";
       regimen_emisor: "autonomo" | "sociedad";
       regimen_fiscal_cliente:
         | "iva_general"
@@ -1449,6 +2038,7 @@ export type Database = {
         | "exento"
         | "intracomunitario"
         | "exportacion";
+      tipo_almacen: "normal" | "produccion" | "transito" | "devoluciones";
       tipo_articulo: "compraventa" | "ensamblado" | "componente" | "servicio";
       tipo_cliente: "empresa" | "particular";
       tipo_direccion: "facturacion" | "entrega" | "ambas";
@@ -1461,6 +2051,13 @@ export type Database = {
         | "simplificada"
         | "pedido_compra"
         | "orden_fabricacion";
+      tipo_documento_venta:
+        | "presupuesto"
+        | "pedido"
+        | "albaran"
+        | "factura"
+        | "rectificativa"
+        | "simplificada";
       tipo_forma_pago:
         | "transferencia"
         | "tarjeta"
@@ -1469,7 +2066,16 @@ export type Database = {
         | "pasarela"
         | "otro";
       tipo_impuesto: "iva" | "recargo" | "irpf";
+      tipo_movimiento_stock:
+        | "compra"
+        | "venta"
+        | "fabricacion_consumo"
+        | "fabricacion_entrada"
+        | "traspaso"
+        | "ajuste"
+        | "devolucion";
       tipo_traza: "ninguna" | "lote" | "serie";
+      tipo_vencimiento: "cobro" | "pago";
     };
     CompositeTypes: Record<string, never>;
   };

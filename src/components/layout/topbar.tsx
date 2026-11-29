@@ -76,6 +76,9 @@ export function Topbar({
             <DropdownMenuContent align="end">
               <DropdownMenuLabel>Accesos rápidos</DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem render={<Link href="/ventas" />}>
+                Nuevo presupuesto / factura
+              </DropdownMenuItem>
               <DropdownMenuItem render={<Link href="/clientes" />}>
                 Nuevo cliente
               </DropdownMenuItem>
