@@ -3,9 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Eye, Plus, Upload } from "lucide-react";
+import { Copy, Download, Eye, ImagePlus, Plus, Upload } from "lucide-react";
 import { toast } from "sonner";
 import type { Tables, Enums } from "@/types/database.types";
+import {
+  downloadCsvTemplate,
+  PLANTILLA_CSV_ARTICULOS,
+} from "@/lib/csv/download";
 import { DataTable } from "@/components/data-table/data-table";
 import { FormSheet, MoreOptionsSection } from "@/components/forms/form-sheet";
 import { StatusBadge } from "@/components/layout/status-badge";
@@ -23,12 +27,15 @@ import {
 import { formatCurrency } from "@/lib/math/money";
 import { calculateMarginPercent } from "@/lib/math/bom";
 import {
+  duplicarArticulo,
   guardarArticulo,
   importarArticulosCsv,
+  subirImagenArticulo,
 } from "@/modules/catalogo/actions/catalogo";
 
 type ArticuloConCoste = Tables<"articulos"> & {
   coste: Tables<"articulos_costes"> | null;
+  imagenUrl?: string | null;
 };
 type TipoArticulo = Enums<"tipo_articulo">;
 type TipoTraza = Enums<"tipo_traza">;
@@ -67,6 +74,12 @@ export function CatalogoView({
 }: CatalogoViewProps) {
   const [open, setOpen] = React.useState(false);
   const [openCsv, setOpenCsv] = React.useState(false);
+  const [hoveredImg, setHoveredImg] = React.useState<{
+    src: string;
+    alt: string;
+    top: number;
+    left: number;
+  } | null>(null);
   const [isPending, startTransition] = React.useTransition();
 
   const [referencia, setReferencia] = React.useState("");
@@ -78,10 +91,15 @@ export function CatalogoView({
   const [traza, setTraza] = React.useState<TipoTraza>("ninguna");
   const [ivaId, setIvaId] = React.useState(ivas[0]?.id ?? "");
   const [descripcion, setDescripcion] = React.useState("");
+  const [imageFile, setImageFile] = React.useState<File | null>(null);
   const [csvText, setCsvText] = React.useState("");
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (imageFile && imageFile.size > 1024 * 1024) {
+      toast.error("La imagen supera el máximo permitido de 1 MB");
+      return;
+    }
     startTransition(async () => {
       const res = await guardarArticulo({
         referencia,
@@ -99,12 +117,20 @@ export function CatalogoView({
       });
       if (!res.success) toast.error(res.error);
       else {
+        if (imageFile) {
+          const fd = new FormData();
+          fd.append("articulo_id", res.data.id);
+          fd.append("file", imageFile);
+          const up = await subirImagenArticulo(fd);
+          if (!up.success) toast.warning(`Artículo creado, pero error en imagen: ${up.error}`);
+        }
         toast.success("Artículo creado");
         setOpen(false);
         setReferencia("");
         setNombre("");
         setPrecioVenta("0");
         setCosteCompra("0");
+        setImageFile(null);
       }
     });
   }
@@ -119,6 +145,14 @@ export function CatalogoView({
         setOpenCsv(false);
         setCsvText("");
       }
+    });
+  }
+
+  function handleDuplicate(articulo: ArticuloConCoste) {
+    startTransition(async () => {
+      const res = await duplicarArticulo({ id: articulo.id });
+      if (!res.success) toast.error(res.error);
+      else toast.success(`Artículo duplicado: ${res.data.referencia}`);
     });
   }
 
@@ -141,9 +175,37 @@ export function CatalogoView({
       cell: ({ row }) => (
         <Link
           href={`/catalogo/${row.original.id}`}
-          className="font-medium hover:underline"
+          className="flex items-center gap-2.5 font-medium hover:underline"
         >
-          {row.original.nombre}
+          {row.original.imagenUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={row.original.imagenUrl}
+              alt={row.original.nombre}
+              className="h-8 w-8 shrink-0 rounded border object-cover transition-transform duration-150 hover:scale-110"
+              onMouseEnter={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const previewSize = 208;
+                const top = Math.min(
+                  Math.max(12, rect.top - previewSize / 2 + rect.height / 2),
+                  window.innerHeight - previewSize - 12,
+                );
+                const left = rect.right + 12;
+                setHoveredImg({
+                  src: row.original.imagenUrl as string,
+                  alt: row.original.nombre,
+                  top,
+                  left,
+                });
+              }}
+              onMouseLeave={() => setHoveredImg(null)}
+            />
+          ) : (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border bg-muted/40 text-muted-foreground">
+              <ImagePlus className="h-3.5 w-3.5" />
+            </div>
+          )}
+          <span className="truncate">{row.original.nombre}</span>
         </Link>
       ),
     },
@@ -197,7 +259,7 @@ export function CatalogoView({
       id: "acciones",
       header: "",
       cell: ({ row }) => (
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-1">
           <Button
             variant="ghost"
             size="icon"
@@ -206,6 +268,17 @@ export function CatalogoView({
           >
             <Eye className="h-4 w-4" />
           </Button>
+          {puedeCrear ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Duplicar artículo"
+              disabled={isPending}
+              onClick={() => handleDuplicate(row.original)}
+            >
+              <Copy className="h-4 w-4" />
+            </Button>
+          ) : null}
         </div>
       ),
     },
@@ -383,6 +456,24 @@ export function CatalogoView({
               </Select>
             </div>
             <div className="space-y-2">
+              <Label htmlFor="art-img">Imagen del producto (máx. 1 MB)</Label>
+              <Input
+                id="art-img"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  if (f && f.size > 1024 * 1024) {
+                    toast.error("La imagen supera el máximo de 1 MB");
+                    e.target.value = "";
+                    setImageFile(null);
+                    return;
+                  }
+                  setImageFile(f);
+                }}
+              />
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="art-desc">Descripción</Label>
               <Textarea
                 id="art-desc"
@@ -408,9 +499,25 @@ export function CatalogoView({
         open={openCsv}
         onOpenChange={setOpenCsv}
         title="Importar artículos desde CSV"
-        description="Cabeceras: referencia, nombre, tipo (compraventa|ensamblado|componente|servicio), unidad, precio_venta."
+        description="Cabeceras: referencia, nombre, tipo, unidad, precio_venta, coste_compra, traza (ninguna|lote|serie), iva_pct y descripcion."
       >
         <form onSubmit={handleImportCsv} className="space-y-4">
+          <div className="flex items-center justify-between rounded-md border bg-muted/30 p-3">
+            <div className="text-xs text-muted-foreground">
+              ¿Necesitas el formato exacto?
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                downloadCsvTemplate("plantilla-articulos.csv", PLANTILLA_CSV_ARTICULOS)
+              }
+            >
+              <Download className="mr-1.5 h-3.5 w-3.5" />
+              Descargar plantilla
+            </Button>
+          </div>
           <Input
             type="file"
             accept=".csv,text/csv"
@@ -436,6 +543,20 @@ export function CatalogoView({
           </div>
         </form>
       </FormSheet>
+
+      {hoveredImg ? (
+        <div
+          className="pointer-events-none fixed z-50 overflow-hidden rounded-lg border bg-popover p-1.5 shadow-xl animate-in fade-in-0 zoom-in-95 duration-150"
+          style={{ top: hoveredImg.top, left: hoveredImg.left }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={hoveredImg.src}
+            alt={hoveredImg.alt}
+            className="h-48 w-48 rounded object-contain bg-background"
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -3,8 +3,8 @@
 -- =============================================================================
 
 create table public.proveedores (
-  id                   uuid primary key default gen_random_uuid(),
-  organizacion_id      uuid not null references public.organizaciones(id) on delete cascade,
+  id                   text primary key default public.fn_gen_id6(),
+  organizacion_id      text not null references public.organizaciones(id) on delete cascade,
   nombre               text not null,
   nif                  text,
   email                text,
@@ -61,9 +61,9 @@ create policy proveedores_delete on public.proveedores
 
 -- Categorías en árbol
 create table public.categorias (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  padre_id        uuid references public.categorias(id) on delete set null,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  padre_id        text references public.categorias(id) on delete set null,
   nombre          text not null,
   slug            text not null,
   orden           integer not null default 0,
@@ -102,8 +102,8 @@ create policy categorias_delete on public.categorias
 
 -- Tarifas de venta
 create table public.tarifas (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
   nombre          text not null,
   descripcion     text,
   es_general      boolean not null default false,

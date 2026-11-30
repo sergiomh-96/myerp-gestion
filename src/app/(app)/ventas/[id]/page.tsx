@@ -25,6 +25,7 @@ export default async function DocumentoDetallePage({
     <DocumentoEditorView
       {...detalle}
       puedeEmitir={hasPermission(ctx, "facturacion", "emitir")}
+      puedeBorrar={hasPermission(ctx, "ventas", "borrar")}
     />
   );
 }

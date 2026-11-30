@@ -6,8 +6,8 @@ do $$
 declare
   v_u1 uuid := 'aaaa0001-0000-4000-8000-000000000001';
   v_u2 uuid := 'aaaa0002-0000-4000-8000-000000000002';
-  v_org1 uuid;
-  v_org2 uuid;
+  v_org1 text;
+  v_org2 text;
 begin
   insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
   values

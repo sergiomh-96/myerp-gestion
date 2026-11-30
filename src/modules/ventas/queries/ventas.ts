@@ -47,7 +47,7 @@ export async function listarDocumentosVenta(
     query,
     supabase
       .from("clientes")
-      .select("id, nombre, nif")
+      .select("id, nombre, nombre_comercial, nif, telefono")
       .eq("organizacion_id", ctx.organizacion.id)
       .is("eliminado_en", null)
       .order("nombre", { ascending: true }),
@@ -111,7 +111,7 @@ export async function obtenerDocumentoDetalle(ctx: AppContext, id: string) {
     docRes.data.cliente_id
       ? supabase
           .from("clientes")
-          .select("id, nombre, nif, email")
+          .select("id, nombre, nif, email, telefono")
           .eq("id", docRes.data.cliente_id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
@@ -122,6 +122,14 @@ export async function obtenerDocumentoDetalle(ctx: AppContext, id: string) {
       .maybeSingle(),
   ]);
 
+  let emisorLogoUrl: string | null = null;
+  if (emisorRes.data?.logo_path) {
+    const { data: signed } = await supabase.storage
+      .from("logos")
+      .createSignedUrl(emisorRes.data.logo_path, 3600);
+    emisorLogoUrl = signed?.signedUrl ?? null;
+  }
+
   return {
     documento: docRes.data,
     lineas: lineasRes.data ?? [],
@@ -129,6 +137,7 @@ export async function obtenerDocumentoDetalle(ctx: AppContext, id: string) {
     registroFacturacion: regRes.data ?? null,
     cliente: clienteRes.data ?? null,
     emisor: emisorRes.data ?? null,
+    emisorLogoUrl,
     articulos: artRes.data ?? [],
   };
 }

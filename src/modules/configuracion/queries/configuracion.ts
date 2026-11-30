@@ -20,7 +20,26 @@ export async function listarEmisores(ctx: AppContext, q?: string) {
 
   const { data, error } = await query;
   if (error) throw new Error(error.message);
-  return data ?? [];
+  const rows = data ?? [];
+
+  const paths = rows
+    .map((e) => e.logo_path)
+    .filter((p): p is string => Boolean(p));
+
+  const urlByPath = new Map<string, string>();
+  if (paths.length > 0) {
+    const { data: signed } = await supabase.storage
+      .from("logos")
+      .createSignedUrls(paths, 3600);
+    for (const s of signed ?? []) {
+      if (s.path && s.signedUrl) urlByPath.set(s.path, s.signedUrl);
+    }
+  }
+
+  return rows.map((e) => ({
+    ...e,
+    logoUrl: e.logo_path ? (urlByPath.get(e.logo_path) ?? null) : null,
+  }));
 }
 
 export async function listarSeries(ctx: AppContext, q?: string) {

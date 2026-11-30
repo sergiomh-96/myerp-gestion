@@ -12,8 +12,8 @@ create type public.tipo_forma_pago as enum (
 );
 
 create table public.formas_pago (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
   nombre          text not null,
   tipo            public.tipo_forma_pago not null default 'transferencia',
   por_defecto     boolean not null default false,
@@ -51,8 +51,8 @@ create policy formas_pago_delete on public.formas_pago
   using (public.fn_tiene_permiso(organizacion_id, 'configuracion', 'borrar'));
 
 create table public.plazos_pago (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
   nombre          text not null,
   -- Array JSON de objetos { "dias": 30, "porcentaje": 50 } cuya suma de porcentajes = 100
   vencimientos    jsonb not null default '[{"dias": 0, "porcentaje": 100}]'::jsonb,

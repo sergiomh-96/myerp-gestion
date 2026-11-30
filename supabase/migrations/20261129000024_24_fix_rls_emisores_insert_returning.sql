@@ -4,7 +4,7 @@
 -- snapshot de INSERT ... RETURNING * no veía la fila recién insertada.
 -- =============================================================================
 
-create or replace function public.fn_puede_emisor_org(p_org uuid, p_emisor uuid)
+create or replace function public.fn_puede_emisor_org(p_org text, p_emisor text)
 returns boolean
 language sql
 stable

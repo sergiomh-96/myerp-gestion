@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createAction } from "@/lib/actions/create-action";
+import { getContexto, hasPermission } from "@/lib/auth/context";
+import { createAction, type ActionResult } from "@/lib/actions/create-action";
 import {
   actualizarMiembroSchema,
   emisorSchema,
@@ -59,6 +61,9 @@ export const guardarEmisor = createAction({
       telefono: input.telefono || null,
       iban: input.iban || null,
       pie_legal: input.pie_legal || null,
+      ...(input.clausulas_documentos
+        ? { clausulas_documentos: input.clausulas_documentos }
+        : {}),
       irpf_defecto_id: input.irpf_defecto_id || null,
       activo: input.activo,
     };
@@ -103,6 +108,115 @@ export const archivarEmisor = createAction({
     revalidatePath("/configuracion/emisores");
     revalidatePath("/", "layout");
     return { id: input.id };
+  },
+});
+
+const MAX_LOGO_BYTES = 1024 * 1024; // 1 MB
+const ALLOWED_LOGO_MIME: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+};
+
+export async function subirLogoEmisor(
+  formData: FormData,
+): Promise<ActionResult<{ logoPath: string }>> {
+  const ctx = await getContexto();
+  if (!ctx) return { success: false, error: "Sesión no válida" };
+  if (!hasPermission(ctx, "configuracion", "editar")) {
+    return { success: false, error: "No tienes permiso para editar emisores" };
+  }
+
+  const emisorId = String(formData.get("emisor_id") ?? "");
+  const file = formData.get("file");
+
+  if (!z.string().trim().min(1).safeParse(emisorId).success) {
+    return { success: false, error: "Emisor no válido" };
+  }
+  if (!(file instanceof File) || file.size === 0) {
+    return { success: false, error: "Selecciona una imagen de logo" };
+  }
+  if (file.size > MAX_LOGO_BYTES) {
+    return { success: false, error: "El logo supera el máximo permitido de 1 MB" };
+  }
+  const ext = ALLOWED_LOGO_MIME[file.type];
+  if (!ext) {
+    return {
+      success: false,
+      error: "Formato no soportado para PDF. Usa PNG o JPG.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data: emisor } = await supabase
+    .from("emisores")
+    .select("id, logo_path")
+    .eq("id", emisorId)
+    .eq("organizacion_id", ctx.organizacion.id)
+    .maybeSingle();
+
+  if (!emisor) {
+    return { success: false, error: "Emisor no encontrado" };
+  }
+
+  const storagePath = `${ctx.organizacion.id}/${emisorId}-${Date.now()}.${ext}`;
+  const buffer = new Uint8Array(await file.arrayBuffer());
+
+  const { error: uploadErr } = await supabase.storage
+    .from("logos")
+    .upload(storagePath, buffer, {
+      contentType: file.type,
+      upsert: true,
+    });
+
+  if (uploadErr) {
+    return { success: false, error: uploadErr.message };
+  }
+
+  const { error: updErr } = await supabase
+    .from("emisores")
+    .update({ logo_path: storagePath })
+    .eq("id", emisorId)
+    .eq("organizacion_id", ctx.organizacion.id);
+
+  if (updErr) {
+    return { success: false, error: updErr.message };
+  }
+
+  if (emisor.logo_path) {
+    await supabase.storage.from("logos").remove([emisor.logo_path]);
+  }
+
+  revalidatePath("/configuracion/emisores");
+  revalidatePath("/ventas");
+  return { success: true, data: { logoPath: storagePath } };
+}
+
+export const eliminarLogoEmisor = createAction({
+  schema: idSchema,
+  permission: { modulo: "configuracion", accion: "editar" },
+  handler: async (input, ctx) => {
+    const supabase = await createClient();
+    const { data: emisor } = await supabase
+      .from("emisores")
+      .select("logo_path")
+      .eq("id", input.id)
+      .eq("organizacion_id", ctx.organizacion.id)
+      .maybeSingle();
+
+    if (emisor?.logo_path) {
+      await supabase.storage.from("logos").remove([emisor.logo_path]);
+    }
+
+    const { error } = await supabase
+      .from("emisores")
+      .update({ logo_path: null })
+      .eq("id", input.id)
+      .eq("organizacion_id", ctx.organizacion.id);
+
+    if (error) throw new Error(error.message);
+    revalidatePath("/configuracion/emisores");
+    revalidatePath("/ventas");
+    return { ok: true };
   },
 });
 

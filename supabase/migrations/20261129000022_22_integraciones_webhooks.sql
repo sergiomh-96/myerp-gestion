@@ -6,10 +6,10 @@ create type public.proveedor_integracion as enum ('shopify', 'meta_ads', 'gmail'
 create type public.estado_webhook as enum ('pendiente', 'procesado', 'fallido');
 
 create table public.integraciones_config (
-  id                uuid primary key default gen_random_uuid(),
-  organizacion_id   uuid not null references public.organizaciones(id) on delete cascade,
+  id                text primary key default public.fn_gen_id6(),
+  organizacion_id   text not null references public.organizaciones(id) on delete cascade,
   proveedor         public.proveedor_integracion not null,
-  emisor_defecto_id uuid references public.emisores(id),
+  emisor_defecto_id text references public.emisores(id),
   activa            boolean not null default false,
   ajustes           jsonb not null default '{}'::jsonb,
   creado_en         timestamptz not null default now(),
@@ -36,8 +36,8 @@ create policy integraciones_delete on public.integraciones_config
 
 -- Idempotencia y auditoría de webhooks (skill edge-webhook-sync)
 create table public.webhook_eventos (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text references public.organizaciones(id) on delete cascade,
   proveedor       text not null,
   evento_id       text not null,
   topic           text,
@@ -65,16 +65,16 @@ create policy webhook_eventos_delete on public.webhook_eventos
 
 -- Movimientos bancarios importados (CSV / Norma 43) para conciliación
 create table public.movimientos_bancarios (
-  id                 uuid primary key default gen_random_uuid(),
-  organizacion_id    uuid not null references public.organizaciones(id) on delete cascade,
-  emisor_id          uuid not null references public.emisores(id),
-  cuenta_bancaria_id uuid not null references public.cuentas_bancarias(id) on delete cascade,
+  id                 text primary key default public.fn_gen_id6(),
+  organizacion_id    text not null references public.organizaciones(id) on delete cascade,
+  emisor_id          text not null references public.emisores(id),
+  cuenta_bancaria_id text not null references public.cuentas_bancarias(id) on delete cascade,
   fecha              date not null,
   concepto           text not null,
   importe            numeric(14,2) not null,
   referencia         text,
   conciliado         boolean not null default false,
-  cobro_pago_id      uuid references public.cobros_pagos(id),
+  cobro_pago_id      text references public.cobros_pagos(id),
   creado_en          timestamptz not null default now(),
   creado_por         uuid references auth.users(id) default auth.uid()
 );

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { ImagePlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Tables } from "@/types/database.types";
 import { DataTable } from "@/components/data-table/data-table";
@@ -21,10 +21,17 @@ import {
 } from "@/components/ui/select";
 import {
   archivarEmisor,
+  eliminarLogoEmisor,
   guardarEmisor,
+  subirLogoEmisor,
 } from "@/modules/configuracion/actions/configuracion";
+import {
+  buildDefaultPieLegal,
+  DEFAULT_CLAUSULAS_DOCUMENTOS,
+  parseClausulasDocumentos,
+} from "@/lib/constants/legal-texts";
 
-type Emisor = Tables<"emisores">;
+type Emisor = Tables<"emisores"> & { logoUrl?: string | null };
 
 interface EmisoresViewProps {
   emisores: Emisor[];
@@ -46,7 +53,20 @@ export function EmisoresView({ emisores, irpfOptions }: EmisoresViewProps) {
   const [ciudad, setCiudad] = React.useState("");
   const [codigoPostal, setCodigoPostal] = React.useState("");
   const [pieLegal, setPieLegal] = React.useState("");
+  const [clausulaPresupuesto, setClausulaPresupuesto] = React.useState(
+    DEFAULT_CLAUSULAS_DOCUMENTOS.presupuesto,
+  );
+  const [clausulaPedido, setClausulaPedido] = React.useState(
+    DEFAULT_CLAUSULAS_DOCUMENTOS.pedido,
+  );
+  const [clausulaAlbaran, setClausulaAlbaran] = React.useState(
+    DEFAULT_CLAUSULAS_DOCUMENTOS.albaran,
+  );
+  const [clausulaFactura, setClausulaFactura] = React.useState(
+    DEFAULT_CLAUSULAS_DOCUMENTOS.factura,
+  );
   const [irpfId, setIrpfId] = React.useState("");
+  const [logoFile, setLogoFile] = React.useState<File | null>(null);
 
   function openNew() {
     setEditing(null);
@@ -59,8 +79,13 @@ export function EmisoresView({ emisores, irpfOptions }: EmisoresViewProps) {
     setDireccion("");
     setCiudad("");
     setCodigoPostal("");
-    setPieLegal("");
+    setPieLegal(buildDefaultPieLegal());
+    setClausulaPresupuesto(DEFAULT_CLAUSULAS_DOCUMENTOS.presupuesto);
+    setClausulaPedido(DEFAULT_CLAUSULAS_DOCUMENTOS.pedido);
+    setClausulaAlbaran(DEFAULT_CLAUSULAS_DOCUMENTOS.albaran);
+    setClausulaFactura(DEFAULT_CLAUSULAS_DOCUMENTOS.factura);
     setIrpfId("");
+    setLogoFile(null);
     setOpen(true);
   }
 
@@ -75,13 +100,23 @@ export function EmisoresView({ emisores, irpfOptions }: EmisoresViewProps) {
     setDireccion(emisor.direccion ?? "");
     setCiudad(emisor.ciudad ?? "");
     setCodigoPostal(emisor.codigo_postal ?? "");
-    setPieLegal(emisor.pie_legal ?? "");
+    setPieLegal(emisor.pie_legal?.trim() || buildDefaultPieLegal(emisor));
+    const clausulas = parseClausulasDocumentos(emisor.clausulas_documentos);
+    setClausulaPresupuesto(clausulas.presupuesto);
+    setClausulaPedido(clausulas.pedido);
+    setClausulaAlbaran(clausulas.albaran);
+    setClausulaFactura(clausulas.factura);
     setIrpfId(emisor.irpf_defecto_id ?? "");
+    setLogoFile(null);
     setOpen(true);
   }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (logoFile && logoFile.size > 1024 * 1024) {
+      toast.error("El logo supera el máximo permitido de 1 MB");
+      return;
+    }
     startTransition(async () => {
       const res = await guardarEmisor({
         id: editing?.id,
@@ -96,6 +131,12 @@ export function EmisoresView({ emisores, irpfOptions }: EmisoresViewProps) {
         codigo_postal: codigoPostal || null,
         pais: "ES",
         pie_legal: pieLegal || null,
+        clausulas_documentos: {
+          presupuesto: clausulaPresupuesto,
+          pedido: clausulaPedido,
+          albaran: clausulaAlbaran,
+          factura: clausulaFactura,
+        },
         irpf_defecto_id: irpfId || null,
         activo: true,
       });
@@ -103,8 +144,30 @@ export function EmisoresView({ emisores, irpfOptions }: EmisoresViewProps) {
       if (!res.success) {
         toast.error(res.error);
       } else {
+        if (logoFile) {
+          const fd = new FormData();
+          fd.append("emisor_id", res.data.id);
+          fd.append("file", logoFile);
+          const up = await subirLogoEmisor(fd);
+          if (!up.success) {
+            toast.warning(`Emisor guardado, pero error al subir logo: ${up.error}`);
+          }
+        }
         toast.success(editing ? "Emisor actualizado" : "Emisor creado");
+        setLogoFile(null);
         setOpen(false);
+      }
+    });
+  }
+
+  function handleRemoveLogo() {
+    if (!editing) return;
+    startTransition(async () => {
+      const res = await eliminarLogoEmisor({ id: editing.id });
+      if (!res.success) toast.error(res.error);
+      else {
+        toast.success("Logo eliminado");
+        setEditing({ ...editing, logo_path: null, logoUrl: null });
       }
     });
   }
@@ -122,13 +185,27 @@ export function EmisoresView({ emisores, irpfOptions }: EmisoresViewProps) {
       accessorKey: "nombre_fiscal",
       header: "Nombre fiscal",
       cell: ({ row }) => (
-        <div>
-          <p className="font-medium">{row.original.nombre_fiscal}</p>
-          {row.original.nombre_comercial ? (
-            <p className="text-xs text-muted-foreground">
-              {row.original.nombre_comercial}
-            </p>
-          ) : null}
+        <div className="flex items-center gap-2.5">
+          {row.original.logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={row.original.logoUrl}
+              alt={row.original.nombre_fiscal}
+              className="h-8 w-8 shrink-0 rounded border bg-background object-contain p-0.5"
+            />
+          ) : (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border bg-muted/40 text-muted-foreground">
+              <ImagePlus className="h-3.5 w-3.5" />
+            </div>
+          )}
+          <div>
+            <p className="font-medium">{row.original.nombre_fiscal}</p>
+            {row.original.nombre_comercial ? (
+              <p className="text-xs text-muted-foreground">
+                {row.original.nombre_comercial}
+              </p>
+            ) : null}
+          </div>
         </div>
       ),
     },
@@ -292,6 +369,45 @@ export function EmisoresView({ emisores, irpfOptions }: EmisoresViewProps) {
             />
           </div>
 
+          <div className="space-y-2">
+            <Label htmlFor="em-logo">Logo para documentos (PNG o JPG, máx. 1 MB)</Label>
+            {editing?.logoUrl ? (
+              <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/20 p-2.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={editing.logoUrl}
+                  alt={editing.nombre_fiscal}
+                  className="h-12 max-w-[160px] object-contain"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isPending}
+                  onClick={handleRemoveLogo}
+                >
+                  <Trash2 className="mr-1.5 h-3.5 w-3.5 text-rose-600" />
+                  Quitar logo
+                </Button>
+              </div>
+            ) : null}
+            <Input
+              id="em-logo"
+              type="file"
+              accept="image/png,image/jpeg"
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                if (f && f.size > 1024 * 1024) {
+                  toast.error("El logo supera el máximo permitido de 1 MB");
+                  e.target.value = "";
+                  setLogoFile(null);
+                  return;
+                }
+                setLogoFile(f);
+              }}
+            />
+          </div>
+
           <MoreOptionsSection>
             <div className="space-y-2">
               <Label htmlFor="em-iban">IBAN</Label>
@@ -351,14 +467,60 @@ export function EmisoresView({ emisores, irpfOptions }: EmisoresViewProps) {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="em-pie">Pie legal de factura</Label>
-              <Textarea
-                id="em-pie"
-                rows={3}
-                value={pieLegal}
-                onChange={(e) => setPieLegal(e.target.value)}
-              />
+            <div className="space-y-3 border-t pt-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Textos legales de documentos
+              </p>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="em-pie">Pie legal general (todos los documentos)</Label>
+                <Textarea
+                  id="em-pie"
+                  rows={4}
+                  value={pieLegal}
+                  onChange={(e) => setPieLegal(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="em-cl-pre">Cláusula específica — Presupuestos</Label>
+                <Textarea
+                  id="em-cl-pre"
+                  rows={2}
+                  value={clausulaPresupuesto}
+                  onChange={(e) => setClausulaPresupuesto(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="em-cl-ped">Cláusula específica — Pedidos</Label>
+                <Textarea
+                  id="em-cl-ped"
+                  rows={2}
+                  value={clausulaPedido}
+                  onChange={(e) => setClausulaPedido(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="em-cl-alb">Cláusula específica — Albaranes</Label>
+                <Textarea
+                  id="em-cl-alb"
+                  rows={2}
+                  value={clausulaAlbaran}
+                  onChange={(e) => setClausulaAlbaran(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="em-cl-fac">Cláusula específica — Facturas</Label>
+                <Textarea
+                  id="em-cl-fac"
+                  rows={2}
+                  value={clausulaFactura}
+                  onChange={(e) => setClausulaFactura(e.target.value)}
+                />
+              </div>
             </div>
           </MoreOptionsSection>
 

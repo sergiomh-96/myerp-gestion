@@ -34,3 +34,23 @@ begin
   return new;
 end;
 $$;
+
+-- Generador de identificadores alfanuméricos cortos de 6 caracteres (sin 0/O/1/I)
+create or replace function public.fn_gen_id6()
+returns text
+language plpgsql
+volatile
+set search_path = ''
+as $$
+declare
+  v_chars constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  v_bytes bytea := extensions.gen_random_bytes(6);
+  v_out   text := '';
+  i       integer;
+begin
+  for i in 0..5 loop
+    v_out := v_out || substr(v_chars, (get_byte(v_bytes, i) % length(v_chars)) + 1, 1);
+  end loop;
+  return v_out;
+end;
+$$;

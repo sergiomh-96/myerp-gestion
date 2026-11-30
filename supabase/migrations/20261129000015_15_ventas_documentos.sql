@@ -24,31 +24,31 @@ create type public.estado_documento_venta as enum (
 );
 
 create table public.documentos_venta (
-  id                     uuid primary key default gen_random_uuid(),
-  organizacion_id        uuid not null references public.organizaciones(id) on delete cascade,
-  emisor_id              uuid not null references public.emisores(id),
-  cliente_id             uuid references public.clientes(id),
+  id                     text primary key default public.fn_gen_id6(),
+  organizacion_id        text not null references public.organizaciones(id) on delete cascade,
+  emisor_id              text not null references public.emisores(id),
+  cliente_id             text references public.clientes(id),
   tipo                   public.tipo_documento_venta not null,
-  serie_id               uuid references public.series_numeracion(id),
+  serie_id               text references public.series_numeracion(id),
   numero                 integer,
   codigo_formateado      text,
   estado                 public.estado_documento_venta not null default 'borrador',
   fecha_emision          date not null default current_date,
   fecha_validez          date,
   divisa                 text not null default 'EUR',
-  forma_pago_id          uuid references public.formas_pago(id),
-  plazo_pago_id          uuid references public.plazos_pago(id),
+  forma_pago_id          text references public.formas_pago(id),
+  plazo_pago_id          text references public.plazos_pago(id),
   regimen_fiscal         public.regimen_fiscal_cliente not null default 'iva_general',
   aplica_irpf            boolean not null default false,
   irpf_pct               numeric(7,4) not null default 0 check (irpf_pct >= 0 and irpf_pct <= 100),
   observaciones          text,
   notas_internas         text,
   -- Versionado de presupuestos
-  presupuesto_raiz_id    uuid references public.documentos_venta(id),
+  presupuesto_raiz_id    text references public.documentos_venta(id),
   version                integer not null default 1,
   -- Trazabilidad entre documentos y rectificativas
-  documento_origen_id    uuid references public.documentos_venta(id),
-  factura_rectificada_id uuid references public.documentos_venta(id),
+  documento_origen_id    text references public.documentos_venta(id),
+  factura_rectificada_id text references public.documentos_venta(id),
   motivo_rectificacion   text,
   -- Snapshots congelados al emitir
   snapshot_emisor        jsonb,
@@ -134,9 +134,9 @@ create policy doc_venta_delete on public.documentos_venta
 
 -- Partidas (capítulos)
 create table public.documento_partidas (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  documento_id    uuid not null references public.documentos_venta(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  documento_id    text not null references public.documentos_venta(id) on delete cascade,
   titulo          text not null,
   descripcion     text,
   orden           integer not null default 0,
@@ -162,12 +162,12 @@ create policy doc_partidas_delete on public.documento_partidas
 
 -- Líneas de documento
 create table public.documento_lineas (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  documento_id    uuid not null references public.documentos_venta(id) on delete cascade,
-  partida_id      uuid references public.documento_partidas(id) on delete set null,
-  articulo_id     uuid references public.articulos(id),
-  variante_id     uuid references public.articulos_variantes(id),
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  documento_id    text not null references public.documentos_venta(id) on delete cascade,
+  partida_id      text references public.documento_partidas(id) on delete set null,
+  articulo_id     text references public.articulos(id),
+  variante_id     text references public.articulos_variantes(id),
   descripcion     text not null,
   es_texto        boolean not null default false,
   es_opcional     boolean not null default false,
@@ -207,9 +207,9 @@ create policy doc_lineas_delete on public.documento_lineas
 
 -- Desglose de impuestos por tipo
 create table public.documento_impuestos (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  documento_id    uuid not null references public.documentos_venta(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  documento_id    text not null references public.documentos_venta(id) on delete cascade,
   iva_pct         numeric(7,4) not null,
   recargo_pct     numeric(7,4) not null default 0,
   base_imponible  numeric(14,2) not null,
@@ -232,10 +232,10 @@ create policy doc_impuestos_delete on public.documento_impuestos
 
 -- Registro encadenado de facturación (preparado para Verifactu / normativa española)
 create table public.registros_facturacion (
-  id                    uuid primary key default gen_random_uuid(),
-  organizacion_id       uuid not null references public.organizaciones(id) on delete cascade,
-  emisor_id             uuid not null references public.emisores(id),
-  documento_id          uuid not null unique references public.documentos_venta(id),
+  id                    text primary key default public.fn_gen_id6(),
+  organizacion_id       text not null references public.organizaciones(id) on delete cascade,
+  emisor_id             text not null references public.emisores(id),
+  documento_id          text not null unique references public.documentos_venta(id),
   secuencia             bigint not null,
   codigo_factura        text not null,
   fecha_emision         date not null,

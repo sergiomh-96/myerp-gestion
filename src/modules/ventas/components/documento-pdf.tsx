@@ -1,14 +1,27 @@
 import React from "react";
-import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { formatCurrency } from "@/lib/math/money";
 
 const styles = StyleSheet.create({
-  page: { padding: 36, fontSize: 10, fontFamily: "Helvetica", color: "#0f172a" },
-  header: { flexDirection: "row", justifyContent: "space-between", marginBottom: 24 },
+  page: { padding: 36, paddingBottom: 110, fontSize: 10, fontFamily: "Helvetica", color: "#0f172a" },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20, gap: 16 },
+  headerLeft: { width: "52%" },
+  headerRight: { width: "44%", alignItems: "flex-end" },
+  logo: { maxWidth: 130, maxHeight: 48, objectFit: "contain", marginBottom: 6 },
   title: { fontSize: 18, fontWeight: "bold", textTransform: "uppercase" },
   muted: { color: "#64748b", fontSize: 9 },
-  boxRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: 20, gap: 16 },
-  box: { flex: 1, padding: 10, backgroundColor: "#f8fafc", borderRadius: 4 },
+  boxRow: {
+    marginTop: 12,
+    padding: 10,
+    backgroundColor: "#f8fafc",
+    borderRadius: 4,
+    gap: 8,
+  },
+  boxDivider: {
+    borderTopWidth: 0.5,
+    borderTopColor: "#e2e8f0",
+    paddingTop: 6,
+  },
   tableHeader: {
     flexDirection: "row",
     borderBottomWidth: 1,
@@ -32,7 +45,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "bold",
   },
-  footer: { position: "absolute", bottom: 28, left: 36, right: 36, fontSize: 8, color: "#64748b" },
+  clausulaBox: {
+    marginTop: 22,
+    padding: 10,
+    backgroundColor: "#f8fafc",
+    borderRadius: 4,
+    borderLeftWidth: 2,
+    borderLeftColor: "#94a3b8",
+  },
+  clausulaTitle: { fontSize: 8.5, fontWeight: "bold", color: "#334155", marginBottom: 3 },
+  clausulaText: { fontSize: 8.5, color: "#475569", lineHeight: 1.35 },
+  footer: {
+    position: "absolute",
+    bottom: 24,
+    left: 36,
+    right: 36,
+    borderTopWidth: 0.5,
+    borderTopColor: "#cbd5e1",
+    paddingTop: 6,
+    fontSize: 7.5,
+    color: "#64748b",
+    lineHeight: 1.3,
+  },
 });
 
 export interface DocumentoPdfProps {
@@ -40,9 +74,12 @@ export interface DocumentoPdfProps {
   codigo: string;
   fecha: string;
   emisor: { nombre_fiscal: string; nif: string; direccion?: string | null; iban?: string | null; pie_legal?: string | null };
-  cliente: { nombre: string; nif?: string | null; email?: string | null } | null;
+  cliente: { nombre: string; nif?: string | null; email?: string | null; telefono?: string | null } | null;
   lineas: { descripcion: string; cantidad: number; precio_unitario: number; descuento_pct: number; iva_pct: number; base_linea: number }[];
   totales: { base_imponible: number; total_iva: number; total_recargo: number; total_irpf: number; total: number };
+  clausulaTipo?: string | null;
+  pieLegal?: string | null;
+  logoSrc?: string | null;
   hashCorto?: string | null;
 }
 
@@ -58,37 +95,48 @@ export function DocumentoPdf({
   cliente,
   lineas,
   totales,
+  clausulaTipo,
+  pieLegal,
+  logoSrc,
   hashCorto,
 }: DocumentoPdfProps) {
+  const pieFinal = pieLegal ?? emisor.pie_legal ?? null;
   return (
     <Document>
       <Page size="A4" style={styles.page}>
         <View style={styles.header}>
-          <View>
+          <View style={styles.headerLeft}>
             <Text style={styles.title}>{tipo}</Text>
             <Text style={styles.muted}>Nº {codigo}</Text>
             <Text style={styles.muted}>Fecha: {fecha}</Text>
+
+            <View style={styles.boxRow}>
+              <View>
+                <Text style={{ fontWeight: "bold", marginBottom: 4 }}>Cliente</Text>
+                <Text>{cliente?.nombre ?? "Cliente sin asignar"}</Text>
+                {cliente?.nif ? <Text style={styles.muted}>NIF: {cliente.nif}</Text> : null}
+                {cliente?.email ? <Text style={styles.muted}>{cliente.email}</Text> : null}
+                {cliente?.telefono ? (
+                  <Text style={styles.muted}>Tel: {cliente.telefono}</Text>
+                ) : null}
+              </View>
+              {emisor.iban ? (
+                <View style={styles.boxDivider}>
+                  <Text style={{ fontWeight: "bold", marginBottom: 4 }}>Datos de pago</Text>
+                  <Text style={styles.muted}>IBAN: {emisor.iban}</Text>
+                </View>
+              ) : null}
+            </View>
           </View>
-          <View style={{ alignItems: "flex-end" }}>
+          <View style={styles.headerRight}>
+            {logoSrc ? (
+              // eslint-disable-next-line jsx-a11y/alt-text
+              <Image src={logoSrc} style={styles.logo} />
+            ) : null}
             <Text style={{ fontWeight: "bold", fontSize: 12 }}>{emisor.nombre_fiscal}</Text>
             <Text style={styles.muted}>NIF: {emisor.nif}</Text>
             {emisor.direccion ? <Text style={styles.muted}>{emisor.direccion}</Text> : null}
           </View>
-        </View>
-
-        <View style={styles.boxRow}>
-          <View style={styles.box}>
-            <Text style={{ fontWeight: "bold", marginBottom: 4 }}>Cliente</Text>
-            <Text>{cliente?.nombre ?? "Cliente sin asignar"}</Text>
-            {cliente?.nif ? <Text style={styles.muted}>NIF: {cliente.nif}</Text> : null}
-            {cliente?.email ? <Text style={styles.muted}>{cliente.email}</Text> : null}
-          </View>
-          {emisor.iban ? (
-            <View style={styles.box}>
-              <Text style={{ fontWeight: "bold", marginBottom: 4 }}>Datos de pago</Text>
-              <Text style={styles.muted}>IBAN: {emisor.iban}</Text>
-            </View>
-          ) : null}
         </View>
 
         <View style={styles.tableHeader}>
@@ -138,10 +186,19 @@ export function DocumentoPdf({
           </View>
         </View>
 
-        <View style={styles.footer}>
-          {emisor.pie_legal ? <Text>{emisor.pie_legal}</Text> : null}
+        {clausulaTipo ? (
+          <View style={styles.clausulaBox}>
+            <Text style={styles.clausulaTitle}>Condiciones ({tipo})</Text>
+            <Text style={styles.clausulaText}>{clausulaTipo}</Text>
+          </View>
+        ) : null}
+
+        <View style={styles.footer} fixed>
+          {pieFinal ? <Text>{pieFinal}</Text> : null}
           {hashCorto ? (
-            <Text>Registro verificable (hash encadenado): {hashCorto}</Text>
+            <Text style={{ marginTop: 3 }}>
+              Registro verificable (hash encadenado): {hashCorto}
+            </Text>
           ) : null}
         </View>
       </Page>

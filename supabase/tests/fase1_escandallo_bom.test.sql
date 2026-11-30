@@ -17,14 +17,14 @@ select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111
 
 do $$
 declare
-  v_org       uuid;
-  v_term      uuid;
-  v_pcb       uuid;
-  v_carcasa   uuid;
-  v_rele      uuid;
-  v_mcu       uuid;
-  v_esc_pcb   uuid;
-  v_esc_term  uuid;
+  v_org       text;
+  v_term      text;
+  v_pcb       text;
+  v_carcasa   text;
+  v_rele      text;
+  v_mcu       text;
+  v_esc_pcb   text;
+  v_esc_term  text;
 begin
   select id into v_org from public.organizaciones limit 1;
 

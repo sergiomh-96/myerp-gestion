@@ -2,14 +2,28 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Eye, Plus, Upload } from "lucide-react";
+import { AlertTriangle, Copy, Download, Eye, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import type { Tables, Enums } from "@/types/database.types";
+import {
+  downloadCsvTemplate,
+  PLANTILLA_CSV_CLIENTES,
+} from "@/lib/csv/download";
+import { SECTORES_CLIENTE, type SectorCliente } from "@/lib/constants/spain";
 import { DataTable } from "@/components/data-table/data-table";
 import { FormSheet, MoreOptionsSection } from "@/components/forms/form-sheet";
 import { StatusBadge } from "@/components/layout/status-badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,11 +35,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  archivarCliente,
+  duplicarCliente,
   guardarCliente,
   importarClientesCsv,
 } from "@/modules/clientes/actions/clientes";
 
-type Cliente = Tables<"clientes">;
+type Cliente = Tables<"clientes"> & { documentosCount?: number };
 type TipoCliente = Enums<"tipo_cliente">;
 type EstadoCliente = Enums<"estado_cliente">;
 
@@ -35,6 +51,7 @@ interface ClientesViewProps {
   page: number;
   pageSize: number;
   puedeCrear: boolean;
+  puedeBorrar: boolean;
 }
 
 export function ClientesView({
@@ -43,10 +60,28 @@ export function ClientesView({
   page,
   pageSize,
   puedeCrear,
+  puedeBorrar,
 }: ClientesViewProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const estadoFiltro = searchParams.get("estado") ?? "all";
+
   const [open, setOpen] = React.useState(false);
   const [openCsv, setOpenCsv] = React.useState(false);
+  const [deleting, setDeleting] = React.useState<Cliente | null>(null);
   const [isPending, startTransition] = React.useTransition();
+
+  function handleEstadoFilterChange(value: string | null) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (!value || value === "all") {
+      params.delete("estado");
+    } else {
+      params.set("estado", value);
+    }
+    params.set("page", "1");
+    router.replace(`${pathname}?${params.toString()}`);
+  }
 
   const [nombre, setNombre] = React.useState("");
   const [nombreComercial, setNombreComercial] = React.useState("");
@@ -57,6 +92,7 @@ export function ClientesView({
   const [telefono, setTelefono] = React.useState("");
   const [web, setWeb] = React.useState("");
   const [origen, setOrigen] = React.useState("");
+  const [sector, setSector] = React.useState<SectorCliente | "">("");
   const [notas, setNotas] = React.useState("");
   const [csvText, setCsvText] = React.useState("");
 
@@ -73,6 +109,7 @@ export function ClientesView({
         telefono: telefono || null,
         web: web || null,
         origen: origen || null,
+        sector: sector || null,
         notas: notas || null,
       });
       if (!res.success) toast.error(res.error);
@@ -104,6 +141,30 @@ export function ClientesView({
       }
       setOpenCsv(false);
       setCsvText("");
+    });
+  }
+
+  function handleConfirmDelete() {
+    if (!deleting) return;
+    startTransition(async () => {
+      const res = await archivarCliente({ id: deleting.id });
+      if (!res.success) {
+        toast.error(res.error);
+      } else {
+        toast.success(`Cliente "${deleting.nombre}" eliminado`);
+        setDeleting(null);
+      }
+    });
+  }
+
+  function handleDuplicate(cliente: Cliente) {
+    startTransition(async () => {
+      const res = await duplicarCliente({ id: cliente.id });
+      if (!res.success) {
+        toast.error(res.error);
+      } else {
+        toast.success(`Cliente duplicado: "${res.data.nombre}"`);
+      }
     });
   }
 
@@ -145,6 +206,21 @@ export function ClientesView({
       ),
     },
     {
+      accessorKey: "creado_en",
+      header: "Fecha de alta",
+      cell: ({ row }) => (
+        <span className="text-sm text-muted-foreground tabular-nums">
+          {row.original.creado_en
+            ? new Date(row.original.creado_en).toLocaleDateString("es-ES", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric",
+              })
+            : "—"}
+        </span>
+      ),
+    },
+    {
       accessorKey: "estado",
       header: "Estado",
       cell: ({ row }) => (
@@ -170,7 +246,7 @@ export function ClientesView({
       id: "acciones",
       header: "",
       cell: ({ row }) => (
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-1">
           <Button
             variant="ghost"
             size="icon"
@@ -179,6 +255,27 @@ export function ClientesView({
           >
             <Eye className="h-4 w-4" />
           </Button>
+          {puedeCrear ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Duplicar cliente"
+              disabled={isPending}
+              onClick={() => handleDuplicate(row.original)}
+            >
+              <Copy className="h-4 w-4" />
+            </Button>
+          ) : null}
+          {puedeBorrar ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Eliminar cliente"
+              onClick={() => setDeleting(row.original)}
+            >
+              <Trash2 className="h-4 w-4 text-rose-600" />
+            </Button>
+          ) : null}
         </div>
       ),
     },
@@ -215,6 +312,24 @@ export function ClientesView({
         pageSize={pageSize}
         getRowHref={(c) => `/clientes/${c.id}`}
         searchPlaceholder="Buscar por nombre, NIF o email..."
+        toolbarExtra={
+          <div className="w-40">
+            <Select
+              value={estadoFiltro}
+              onValueChange={handleEstadoFilterChange}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Todos los estados" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos los estados</SelectItem>
+                <SelectItem value="activo">Activo</SelectItem>
+                <SelectItem value="potencial">Potencial</SelectItem>
+                <SelectItem value="inactivo">Inactivo</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        }
         emptyTitle="Sin clientes todavía"
         emptyDescription="Crea tu primer cliente o importa un CSV para comenzar."
         emptyAction={
@@ -309,6 +424,27 @@ export function ClientesView({
                 onChange={(e) => setNombreComercial(e.target.value)}
               />
             </div>
+            <div className="space-y-2">
+              <Label>Sector</Label>
+              <Select
+                value={sector || "none"}
+                onValueChange={(v) =>
+                  setSector(!v || v === "none" ? "" : (v as SectorCliente))
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecciona un sector" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sin especificar</SelectItem>
+                  {SECTORES_CLIENTE.map((s) => (
+                    <SelectItem key={s.value} value={s.value}>
+                      {s.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Estado</Label>
@@ -370,9 +506,25 @@ export function ClientesView({
         open={openCsv}
         onOpenChange={setOpenCsv}
         title="Importar clientes desde CSV"
-        description="Cabeceras soportadas: nombre, nif, email, telefono, tipo (empresa|particular). Delimitador ',' o ';'."
+        description="Incluye datos fiscales, nombre comercial, sector, origen, descuento y direcciones de facturación y envío. Descarga la plantilla para ver todas las columnas."
       >
         <form onSubmit={handleImportCsv} className="space-y-4">
+          <div className="flex items-center justify-between rounded-md border bg-muted/30 p-3">
+            <div className="text-xs text-muted-foreground">
+              ¿Necesitas el formato exacto?
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                downloadCsvTemplate("plantilla-clientes.csv", PLANTILLA_CSV_CLIENTES)
+              }
+            >
+              <Download className="mr-1.5 h-3.5 w-3.5" />
+              Descargar plantilla
+            </Button>
+          </div>
           <div className="space-y-2">
             <Label htmlFor="csv-file">Subir archivo .csv</Label>
             <Input
@@ -406,6 +558,79 @@ export function ClientesView({
           </div>
         </form>
       </FormSheet>
+
+      <Dialog
+        open={Boolean(deleting)}
+        onOpenChange={(o) => !o && setDeleting(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {(deleting?.documentosCount ?? 0) > 0
+                ? "No se puede eliminar el cliente"
+                : "Eliminar cliente definitivamente"}
+            </DialogTitle>
+            <DialogDescription>
+              {(deleting?.documentosCount ?? 0) > 0 ? (
+                <>
+                  El cliente{" "}
+                  <span className="font-medium text-foreground">{deleting?.nombre}</span>{" "}
+                  no puede eliminarse todavía.
+                </>
+              ) : (
+                <>
+                  ¿Seguro que quieres eliminar definitivamente a{" "}
+                  <span className="font-medium text-foreground">{deleting?.nombre}</span>{" "}
+                  de la base de datos? Esta acción no se puede deshacer.
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+
+          {(deleting?.documentosCount ?? 0) > 0 ? (
+            <div className="flex items-start gap-2.5 rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <div>
+                <p className="font-medium">
+                  Tiene {deleting?.documentosCount} documento
+                  {deleting?.documentosCount === 1 ? "" : "s"} asociado
+                  {deleting?.documentosCount === 1 ? "" : "s"}.
+                </p>
+                <p className="mt-0.5 text-xs text-rose-800">
+                  Debes eliminar primero los documentos asociados a este cliente antes de poder eliminarlo definitivamente.
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            {(deleting?.documentosCount ?? 0) > 0 ? (
+              <Button type="button" onClick={() => setDeleting(null)}>
+                Entendido
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDeleting(null)}
+                  disabled={isPending}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={handleConfirmDelete}
+                  disabled={isPending}
+                >
+                  {isPending ? "Eliminando..." : "Eliminar definitivamente"}
+                </Button>
+              </>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

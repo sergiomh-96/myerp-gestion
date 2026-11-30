@@ -6,9 +6,9 @@ select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111
 
 do $$
 declare
-  v_org    uuid;
-  v_emisor uuid;
-  v_fact   uuid;
+  v_org    text;
+  v_emisor text;
+  v_fact   text;
 begin
   select id into v_org from public.organizaciones limit 1;
   select id into v_emisor from public.emisores where nif = '12345678Z' limit 1;

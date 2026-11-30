@@ -42,7 +42,7 @@ set search_path = ''
 as $$
 declare
   v_doc public.documentos_venta%rowtype;
-  v_id  uuid;
+  v_id  text;
 begin
   v_id := coalesce(new.documento_id, old.documento_id);
   select * into v_doc from public.documentos_venta where id = v_id;
@@ -59,7 +59,7 @@ create trigger trg_doc_lineas_inmutable
   for each row execute function privado.trg_lineas_factura_inmutable();
 
 -- 2. Motor fiscal en servidor: fn_calcular_documento
-create or replace function public.fn_calcular_documento(p_documento_id uuid)
+create or replace function public.fn_calcular_documento(p_documento_id text)
 returns public.documentos_venta
 language plpgsql
 security definer
@@ -167,7 +167,7 @@ end;
 $$;
 
 -- 3. Emisión atómica de factura con numeración sin huecos, vencimientos y hash encadenado
-create or replace function public.fn_emitir_factura(p_documento_id uuid)
+create or replace function public.fn_emitir_factura(p_documento_id text)
 returns public.documentos_venta
 language plpgsql
 security definer
@@ -177,7 +177,7 @@ declare
   v_doc         public.documentos_venta%rowtype;
   v_emisor      public.emisores%rowtype;
   v_cliente     public.clientes%rowtype;
-  v_serie_id    uuid;
+  v_serie_id    text;
   v_num         integer;
   v_cod         text;
   v_lineas_cnt  integer;
@@ -341,17 +341,17 @@ $$;
 
 -- 4. Conversión encadenada Presupuesto -> Pedido -> Albarán -> Factura
 create or replace function public.fn_convertir_documento(
-  p_origen_id    uuid,
+  p_origen_id    text,
   p_tipo_destino public.tipo_documento_venta
 )
-returns uuid
+returns text
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
   v_orig   public.documentos_venta%rowtype;
-  v_new_id uuid;
+  v_new_id text;
 begin
   select * into v_orig from public.documentos_venta where id = p_origen_id and eliminado_en is null;
   if not found then
@@ -387,11 +387,11 @@ $$;
 
 -- 5. Registrar cobro o pago atómicamente actualizando estado del vencimiento
 create or replace function public.fn_registrar_cobro_pago(
-  p_vencimiento_id     uuid,
+  p_vencimiento_id     text,
   p_importe            numeric,
   p_fecha              date default current_date,
-  p_cuenta_bancaria_id uuid default null,
-  p_forma_pago_id      uuid default null,
+  p_cuenta_bancaria_id text default null,
+  p_forma_pago_id      text default null,
   p_referencia         text default null
 )
 returns public.vencimientos

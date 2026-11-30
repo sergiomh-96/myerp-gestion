@@ -6,16 +6,18 @@ import { ArticuloDetalleView } from "@/modules/catalogo/components/articulo-deta
 
 export default async function ArticuloDetallePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ escandallo?: string }>;
 }) {
   const ctx = await requireContexto();
   if (!hasPermission(ctx, "catalogo", "ver")) {
     return <SinPermiso />;
   }
 
-  const { id } = await params;
-  const detalle = await obtenerArticuloDetalle(ctx, id);
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const detalle = await obtenerArticuloDetalle(ctx, id, sp.escandallo);
   if (!detalle) notFound();
 
   return <ArticuloDetalleView {...detalle} />;

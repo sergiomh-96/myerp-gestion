@@ -11,17 +11,17 @@ create type public.estado_orden_fabricacion as enum (
 );
 
 create table public.ordenes_fabricacion (
-  id                uuid primary key default gen_random_uuid(),
-  organizacion_id   uuid not null references public.organizaciones(id) on delete cascade,
+  id                text primary key default public.fn_gen_id6(),
+  organizacion_id   text not null references public.organizaciones(id) on delete cascade,
   codigo            text not null,
-  articulo_id       uuid not null references public.articulos(id),
-  variante_id       uuid references public.articulos_variantes(id),
-  escandallo_id     uuid not null references public.escandallos(id),
+  articulo_id       text not null references public.articulos(id),
+  variante_id       text references public.articulos_variantes(id),
+  escandallo_id     text not null references public.escandallos(id),
   cantidad          numeric(14,4) not null check (cantidad > 0),
-  almacen_origen_id uuid not null references public.almacenes(id),
-  almacen_destino_id uuid not null references public.almacenes(id),
+  almacen_origen_id text not null references public.almacenes(id),
+  almacen_destino_id text not null references public.almacenes(id),
   estado            public.estado_orden_fabricacion not null default 'borrador',
-  lote_salida_id    uuid references public.lotes(id),
+  lote_salida_id    text references public.lotes(id),
   fecha_prevista    date default current_date,
   fecha_fin         timestamptz,
   notas             text,
@@ -51,13 +51,13 @@ create policy of_delete on public.ordenes_fabricacion
 
 -- Trazabilidad de consumos (qué lotes de componentes forman cada lote/dispositivo fabricado)
 create table public.trazabilidad_consumos (
-  id                     uuid primary key default gen_random_uuid(),
-  organizacion_id        uuid not null references public.organizaciones(id) on delete cascade,
-  orden_fabricacion_id   uuid not null references public.ordenes_fabricacion(id) on delete cascade,
-  lote_final_id          uuid references public.lotes(id),
-  serie_final_id         uuid references public.series_producto(id),
-  articulo_componente_id uuid not null references public.articulos(id),
-  lote_componente_id     uuid references public.lotes(id),
+  id                     text primary key default public.fn_gen_id6(),
+  organizacion_id        text not null references public.organizaciones(id) on delete cascade,
+  orden_fabricacion_id   text not null references public.ordenes_fabricacion(id) on delete cascade,
+  lote_final_id          text references public.lotes(id),
+  serie_final_id         text references public.series_producto(id),
+  articulo_componente_id text not null references public.articulos(id),
+  lote_componente_id     text references public.lotes(id),
   cantidad_consumida     numeric(14,4) not null check (cantidad_consumida > 0),
   creado_en              timestamptz not null default now(),
   creado_por             uuid references auth.users(id) default auth.uid()

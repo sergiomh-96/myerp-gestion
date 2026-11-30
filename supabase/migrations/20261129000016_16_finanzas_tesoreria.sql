@@ -6,9 +6,9 @@ create type public.tipo_vencimiento as enum ('cobro', 'pago');
 create type public.estado_vencimiento as enum ('pendiente', 'parcial', 'cobrado', 'vencido', 'impagado');
 
 create table public.cuentas_bancarias (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  emisor_id       uuid not null references public.emisores(id),
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  emisor_id       text not null references public.emisores(id),
   nombre          text not null,
   iban            text not null,
   saldo_inicial   numeric(14,2) not null default 0,
@@ -42,10 +42,10 @@ create policy cuentas_banc_delete on public.cuentas_bancarias
 
 -- Gastos (tickets y facturas de gasto imputadas a un emisor)
 create table public.gastos (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  emisor_id       uuid not null references public.emisores(id),
-  proveedor_id    uuid references public.proveedores(id),
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  emisor_id       text not null references public.emisores(id),
+  proveedor_id    text references public.proveedores(id),
   proveedor_nombre text not null,
   proveedor_nif   text,
   categoria       text not null default 'General',
@@ -94,13 +94,13 @@ create policy gastos_delete on public.gastos
 
 -- Vencimientos de cobro y pago
 create table public.vencimientos (
-  id                 uuid primary key default gen_random_uuid(),
-  organizacion_id    uuid not null references public.organizaciones(id) on delete cascade,
-  emisor_id          uuid not null references public.emisores(id),
+  id                 text primary key default public.fn_gen_id6(),
+  organizacion_id    text not null references public.organizaciones(id) on delete cascade,
+  emisor_id          text not null references public.emisores(id),
   tipo               public.tipo_vencimiento not null default 'cobro',
-  documento_venta_id uuid references public.documentos_venta(id),
-  gasto_id           uuid references public.gastos(id),
-  cliente_id         uuid references public.clientes(id),
+  documento_venta_id text references public.documentos_venta(id),
+  gasto_id           text references public.gastos(id),
+  cliente_id         text references public.clientes(id),
   concepto           text not null,
   fecha_vencimiento  date not null,
   importe            numeric(14,2) not null,
@@ -136,12 +136,12 @@ create policy vencimientos_delete on public.vencimientos
 
 -- Cobros y pagos (parciales o totales)
 create table public.cobros_pagos (
-  id                 uuid primary key default gen_random_uuid(),
-  organizacion_id    uuid not null references public.organizaciones(id) on delete cascade,
-  emisor_id          uuid not null references public.emisores(id),
-  vencimiento_id     uuid not null references public.vencimientos(id),
-  cuenta_bancaria_id uuid references public.cuentas_bancarias(id),
-  forma_pago_id      uuid references public.formas_pago(id),
+  id                 text primary key default public.fn_gen_id6(),
+  organizacion_id    text not null references public.organizaciones(id) on delete cascade,
+  emisor_id          text not null references public.emisores(id),
+  vencimiento_id     text not null references public.vencimientos(id),
+  cuenta_bancaria_id text references public.cuentas_bancarias(id),
+  forma_pago_id      text references public.formas_pago(id),
   tipo               public.tipo_vencimiento not null,
   fecha              date not null default current_date,
   importe            numeric(14,2) not null check (importe > 0),

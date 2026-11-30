@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Copy, Plus } from "lucide-react";
 import { toast } from "sonner";
 import type { Tables, Enums } from "@/types/database.types";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -20,15 +21,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { StatusBadge } from "@/components/layout/status-badge";
+import { PROVINCIAS_ESPANA, SECTORES_CLIENTE, type SectorCliente } from "@/lib/constants/spain";
 import {
   crearNotaEntidad,
+  duplicarCliente,
+  guardarCliente,
   guardarCondicionesCliente,
   guardarContactoCliente,
   guardarDireccionCliente,
 } from "@/modules/clientes/actions/clientes";
 
 type RegimenFiscal = Enums<"regimen_fiscal_cliente">;
-type TipoDireccion = Enums<"tipo_direccion">;
 
 interface ClienteDetalleViewProps {
   cliente: Tables<"clientes">;
@@ -52,7 +55,30 @@ export function ClienteDetalleView({
   notas,
   catalogos,
 }: ClienteDetalleViewProps) {
+  const router = useRouter();
   const [isPending, startTransition] = React.useTransition();
+
+  // Datos principales del cliente
+  const [cliNombre, setCliNombre] = React.useState(cliente.nombre);
+  const [cliComercial, setCliComercial] = React.useState(cliente.nombre_comercial ?? "");
+  const [cliNif, setCliNif] = React.useState(cliente.nif ?? "");
+  const [cliEmail, setCliEmail] = React.useState(cliente.email ?? "");
+  const [cliTel, setCliTel] = React.useState(cliente.telefono ?? "");
+  const [cliTipo, setCliTipo] = React.useState<Enums<"tipo_cliente">>(cliente.tipo);
+  const [cliEstado, setCliEstado] = React.useState<Enums<"estado_cliente">>(cliente.estado);
+  const [cliSector, setCliSector] = React.useState<SectorCliente | "">(
+    (cliente.sector as SectorCliente | null) ?? "",
+  );
+  const [cliOrigen, setCliOrigen] = React.useState(cliente.origen ?? "");
+
+  const dirFacturacion =
+    direcciones.find((d) => d.tipo === "facturacion") ??
+    direcciones.find((d) => d.tipo === "ambas") ??
+    null;
+  const dirEnvio =
+    direcciones.find((d) => d.tipo === "entrega") ??
+    direcciones.find((d) => d.tipo === "ambas") ??
+    null;
 
   // Condiciones fiscales
   const [regimen, setRegimen] = React.useState<RegimenFiscal>(
@@ -72,15 +98,42 @@ export function ClienteDetalleView({
   const [cEmail, setCEmail] = React.useState("");
   const [cTel, setCTel] = React.useState("");
 
-  // Nueva dirección
-  const [dTipo, setDTipo] = React.useState<TipoDireccion>("ambas");
-  const [dDir, setDDir] = React.useState("");
-  const [dCp, setDCp] = React.useState("");
-  const [dCiudad, setDCiudad] = React.useState("");
-  const [dPais, setDPais] = React.useState("ES");
+  // Dirección de facturación
+  const [fDir, setFDir] = React.useState(dirFacturacion?.direccion ?? "");
+  const [fCp, setFCp] = React.useState(dirFacturacion?.codigo_postal ?? "");
+  const [fCiudad, setFCiudad] = React.useState(dirFacturacion?.ciudad ?? "");
+  const [fProvincia, setFProvincia] = React.useState(dirFacturacion?.provincia ?? "");
+  const [fPais, setFPais] = React.useState(dirFacturacion?.pais ?? "ES");
+
+  // Dirección de envío
+  const [eDir, setEDir] = React.useState(dirEnvio?.direccion ?? "");
+  const [eCp, setECp] = React.useState(dirEnvio?.codigo_postal ?? "");
+  const [eCiudad, setECiudad] = React.useState(dirEnvio?.ciudad ?? "");
+  const [eProvincia, setEProvincia] = React.useState(dirEnvio?.provincia ?? "");
+  const [ePais, setEPais] = React.useState(dirEnvio?.pais ?? "ES");
 
   // Nueva nota
   const [notaTexto, setNotaTexto] = React.useState("");
+
+  function handleSaveCliente(e: React.FormEvent) {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = await guardarCliente({
+        id: cliente.id,
+        nombre: cliNombre,
+        nombre_comercial: cliComercial || null,
+        nif: cliNif || null,
+        email: cliEmail || null,
+        telefono: cliTel || null,
+        tipo: cliTipo,
+        estado: cliEstado,
+        sector: cliSector || null,
+        origen: cliOrigen || null,
+      });
+      if (!res.success) toast.error(res.error);
+      else toast.success("Datos del cliente actualizados");
+    });
+  }
 
   function handleSaveCondiciones(e: React.FormEvent) {
     e.preventDefault();
@@ -123,25 +176,41 @@ export function ClienteDetalleView({
     });
   }
 
-  function handleAddDireccion(e: React.FormEvent) {
+  function handleSaveFacturacion(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
       const res = await guardarDireccionCliente({
+        id: dirFacturacion?.tipo === "facturacion" ? dirFacturacion.id : undefined,
         cliente_id: cliente.id,
-        tipo: dTipo,
-        direccion: dDir,
-        codigo_postal: dCp || null,
-        ciudad: dCiudad || null,
-        pais: dPais || "ES",
-        es_principal: direcciones.length === 0,
+        tipo: "facturacion",
+        direccion: fDir,
+        codigo_postal: fCp || null,
+        ciudad: fCiudad || null,
+        provincia: fProvincia || null,
+        pais: fPais || "ES",
+        es_principal: true,
       });
       if (!res.success) toast.error(res.error);
-      else {
-        toast.success("Dirección añadida");
-        setDDir("");
-        setDCp("");
-        setDCiudad("");
-      }
+      else toast.success("Dirección de facturación guardada");
+    });
+  }
+
+  function handleSaveEnvio(e: React.FormEvent) {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = await guardarDireccionCliente({
+        id: dirEnvio?.tipo === "entrega" ? dirEnvio.id : undefined,
+        cliente_id: cliente.id,
+        tipo: "entrega",
+        direccion: eDir,
+        codigo_postal: eCp || null,
+        ciudad: eCiudad || null,
+        provincia: eProvincia || null,
+        pais: ePais || "ES",
+        es_principal: true,
+      });
+      if (!res.success) toast.error(res.error);
+      else toast.success("Dirección de envío guardada");
     });
   }
 
@@ -157,6 +226,17 @@ export function ClienteDetalleView({
       else {
         toast.success("Nota registrada");
         setNotaTexto("");
+      }
+    });
+  }
+
+  function handleDuplicateCliente() {
+    startTransition(async () => {
+      const res = await duplicarCliente({ id: cliente.id });
+      if (!res.success) toast.error(res.error);
+      else {
+        toast.success(`Cliente duplicado: "${res.data.nombre}"`);
+        router.push(`/clientes/${res.data.id}`);
       }
     });
   }
@@ -181,80 +261,336 @@ export function ClienteDetalleView({
           </div>
           <p className="text-sm text-muted-foreground">
             {cliente.nif ? `NIF: ${cliente.nif} · ` : ""}
+            {cliente.sector
+              ? `${SECTORES_CLIENTE.find((s) => s.value === cliente.sector)?.label ?? cliente.sector} · `
+              : ""}
             {cliente.email || "Sin email"} · {cliente.telefono || "Sin teléfono"}
           </p>
         </div>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isPending}
+          onClick={handleDuplicateCliente}
+        >
+          <Copy className="mr-1.5 h-3.5 w-3.5" />
+          Duplicar cliente
+        </Button>
       </div>
 
       <Tabs defaultValue="resumen" className="space-y-4">
         <TabsList className="w-full justify-start overflow-x-auto">
           <TabsTrigger value="resumen">Resumen</TabsTrigger>
-          <TabsTrigger value="contactos">
-            Contactos y direcciones ({contactos.length + direcciones.length})
-          </TabsTrigger>
           <TabsTrigger value="condiciones">Condiciones fiscales</TabsTrigger>
           <TabsTrigger value="documentos">Documentos</TabsTrigger>
           <TabsTrigger value="notas">Actividad y notas ({notas.length})</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="resumen">
-          <div className="grid gap-4 md:grid-cols-3">
+        <TabsContent value="resumen" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Datos principales</CardTitle>
+              <CardDescription>
+                Información general, fiscal y de segmentación del cliente.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSaveCliente} className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="det-nombre">Nombre / Razón social *</Label>
+                    <Input
+                      id="det-nombre"
+                      value={cliNombre}
+                      onChange={(e) => setCliNombre(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="det-com">Nombre comercial</Label>
+                    <Input
+                      id="det-com"
+                      value={cliComercial}
+                      onChange={(e) => setCliComercial(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="det-nif">NIF / CIF</Label>
+                    <Input
+                      id="det-nif"
+                      value={cliNif}
+                      onChange={(e) => setCliNif(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="det-email">Email</Label>
+                    <Input
+                      id="det-email"
+                      type="email"
+                      value={cliEmail}
+                      onChange={(e) => setCliEmail(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="det-tel">Teléfono</Label>
+                    <Input
+                      id="det-tel"
+                      value={cliTel}
+                      onChange={(e) => setCliTel(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Tipo</Label>
+                    <Select
+                      value={cliTipo}
+                      onValueChange={(v) => v && setCliTipo(v as Enums<"tipo_cliente">)}
+                    >
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="empresa">Empresa</SelectItem>
+                        <SelectItem value="particular">Particular</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Estado</Label>
+                    <Select
+                      value={cliEstado}
+                      onValueChange={(v) => v && setCliEstado(v as Enums<"estado_cliente">)}
+                    >
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="activo">Activo</SelectItem>
+                        <SelectItem value="potencial">Potencial</SelectItem>
+                        <SelectItem value="inactivo">Inactivo</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Sector</Label>
+                    <Select
+                      value={cliSector || "none"}
+                      onValueChange={(v) =>
+                        setCliSector(!v || v === "none" ? "" : (v as SectorCliente))
+                      }
+                    >
+                      <SelectTrigger><SelectValue placeholder="Sin sector" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Sin especificar</SelectItem>
+                        {SECTORES_CLIENTE.map((s) => (
+                          <SelectItem key={s.value} value={s.value}>
+                            {s.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="det-origen">Origen</Label>
+                    <Input
+                      id="det-origen"
+                      value={cliOrigen}
+                      onChange={(e) => setCliOrigen(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <Button type="submit" size="sm" disabled={isPending}>
+                    {isPending ? "Guardando..." : "Guardar datos principales"}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+
+          <div className="grid gap-4 md:grid-cols-2">
             <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Régimen fiscal
-                </CardTitle>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Dirección de facturación</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-lg font-semibold capitalize">
-                  {(condiciones?.regimen_fiscal ?? "iva_general").replace("_", " ")}
-                </p>
+                <form onSubmit={handleSaveFacturacion} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="fact-dir">Dirección *</Label>
+                    <Input
+                      id="fact-dir"
+                      placeholder="Calle, número, piso..."
+                      value={fDir}
+                      onChange={(e) => setFDir(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="fact-cp">Código postal</Label>
+                      <Input
+                        id="fact-cp"
+                        placeholder="28001"
+                        className="tabular-nums"
+                        value={fCp}
+                        onChange={(e) => setFCp(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="fact-ciudad">Ciudad</Label>
+                      <Input
+                        id="fact-ciudad"
+                        placeholder="Madrid"
+                        value={fCiudad}
+                        onChange={(e) => setFCiudad(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Provincia</Label>
+                      <Select
+                        value={fProvincia || "none"}
+                        onValueChange={(v) =>
+                          setFProvincia(!v || v === "none" ? "" : v)
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Provincia (España)" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Sin provincia</SelectItem>
+                          {PROVINCIAS_ESPANA.map((prov) => (
+                            <SelectItem key={prov} value={prov}>
+                              {prov}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="fact-pais">País (ISO 2)</Label>
+                      <Input
+                        id="fact-pais"
+                        maxLength={2}
+                        placeholder="ES"
+                        value={fPais}
+                        onChange={(e) => setFPais(e.target.value.toUpperCase())}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end pt-1">
+                    <Button type="submit" size="sm" disabled={isPending}>
+                      {isPending ? "Guardando..." : "Guardar facturación"}
+                    </Button>
+                  </div>
+                </form>
               </CardContent>
             </Card>
+
             <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Descuento general
-                </CardTitle>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Dirección de envío</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-lg font-semibold tabular-nums">
-                  {condiciones?.descuento_pct ?? 0} %
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Cobros pendientes
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground">Disponible en Fase 2</p>
+                <form onSubmit={handleSaveEnvio} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="env-dir">Dirección *</Label>
+                    <Input
+                      id="env-dir"
+                      placeholder="Calle, número, piso..."
+                      value={eDir}
+                      onChange={(e) => setEDir(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="env-cp">Código postal</Label>
+                      <Input
+                        id="env-cp"
+                        placeholder="28001"
+                        className="tabular-nums"
+                        value={eCp}
+                        onChange={(e) => setECp(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="env-ciudad">Ciudad</Label>
+                      <Input
+                        id="env-ciudad"
+                        placeholder="Madrid"
+                        value={eCiudad}
+                        onChange={(e) => setECiudad(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Provincia</Label>
+                      <Select
+                        value={eProvincia || "none"}
+                        onValueChange={(v) =>
+                          setEProvincia(!v || v === "none" ? "" : v)
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Provincia (España)" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Sin provincia</SelectItem>
+                          {PROVINCIAS_ESPANA.map((prov) => (
+                            <SelectItem key={prov} value={prov}>
+                              {prov}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="env-pais">País (ISO 2)</Label>
+                      <Input
+                        id="env-pais"
+                        maxLength={2}
+                        placeholder="ES"
+                        value={ePais}
+                        onChange={(e) => setEPais(e.target.value.toUpperCase())}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end pt-1">
+                    <Button type="submit" size="sm" disabled={isPending}>
+                      {isPending ? "Guardando..." : "Guardar envío"}
+                    </Button>
+                  </div>
+                </form>
               </CardContent>
             </Card>
           </div>
-        </TabsContent>
 
-        <TabsContent value="contactos" className="grid gap-6 md:grid-cols-2">
           <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Personas de contacto</CardTitle>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">
+                Contactos {contactos.length > 0 ? `(${contactos.length})` : ""}
+              </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {contactos.map((c) => (
-                <div key={c.id} className="rounded-md border p-3 text-sm">
-                  <p className="font-medium">
-                    {c.nombre} {c.cargo ? `· ${c.cargo}` : ""}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {c.email || "—"} · {c.telefono || "—"}
-                  </p>
+              {contactos.length > 0 ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {contactos.map((c) => (
+                    <div key={c.id} className="rounded-md border p-3 text-sm">
+                      <p className="font-medium">
+                        {c.nombre} {c.cargo ? `· ${c.cargo}` : ""}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {c.email || "—"} · {c.telefono || "—"}
+                      </p>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Sin personas de contacto registradas.
+                </p>
+              )}
               <form onSubmit={handleAddContacto} className="space-y-3 border-t pt-4">
                 <p className="text-xs font-medium text-muted-foreground">Añadir contacto</p>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                   <Input
                     placeholder="Nombre *"
                     value={cNombre}
@@ -278,74 +614,12 @@ export function ClienteDetalleView({
                     onChange={(e) => setCTel(e.target.value)}
                   />
                 </div>
-                <Button size="sm" type="submit" disabled={isPending}>
-                  <Plus className="mr-1 h-3.5 w-3.5" />
-                  Añadir contacto
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Direcciones</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {direcciones.map((d) => (
-                <div key={d.id} className="rounded-md border p-3 text-sm">
-                  <p className="font-medium capitalize">
-                    {d.tipo} · {d.pais}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {d.direccion}, {d.codigo_postal} {d.ciudad}
-                  </p>
+                <div className="flex justify-end">
+                  <Button size="sm" type="submit" disabled={isPending}>
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    Añadir contacto
+                  </Button>
                 </div>
-              ))}
-              <form onSubmit={handleAddDireccion} className="space-y-3 border-t pt-4">
-                <p className="text-xs font-medium text-muted-foreground">Añadir dirección</p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <Select
-                    value={dTipo}
-                    onValueChange={(v) => v && setDTipo(v as TipoDireccion)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ambas">Facturación y entrega</SelectItem>
-                      <SelectItem value="facturacion">Solo facturación</SelectItem>
-                      <SelectItem value="entrega">Solo entrega</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Input
-                    placeholder="País (ES)"
-                    maxLength={2}
-                    value={dPais}
-                    onChange={(e) => setDPais(e.target.value.toUpperCase())}
-                  />
-                </div>
-                <Input
-                  placeholder="Dirección *"
-                  value={dDir}
-                  onChange={(e) => setDDir(e.target.value)}
-                  required
-                />
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <Input
-                    placeholder="Código postal"
-                    value={dCp}
-                    onChange={(e) => setDCp(e.target.value)}
-                  />
-                  <Input
-                    placeholder="Ciudad"
-                    value={dCiudad}
-                    onChange={(e) => setDCiudad(e.target.value)}
-                  />
-                </div>
-                <Button size="sm" type="submit" disabled={isPending}>
-                  <Plus className="mr-1 h-3.5 w-3.5" />
-                  Añadir dirección
-                </Button>
               </form>
             </CardContent>
           </Card>

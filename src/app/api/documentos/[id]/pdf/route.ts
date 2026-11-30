@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { renderToBuffer } from "@react-pdf/renderer";
+import { createClient } from "@/lib/supabase/server";
 import { getContexto } from "@/lib/auth/context";
+import { getClausulaPorTipo, getPieLegalEfectivo } from "@/lib/constants/legal-texts";
 import { obtenerDocumentoDetalle } from "@/modules/ventas/queries/ventas";
 import { renderDocumentoPdf } from "@/modules/ventas/components/documento-pdf";
 
@@ -19,6 +21,19 @@ export async function GET(
     return NextResponse.json({ error: "Documento no encontrado" }, { status: 404 });
   }
 
+  let logoSrc: string | null = null;
+  if (detalle.emisor.logo_path) {
+    const supabase = await createClient();
+    const { data: blob } = await supabase.storage
+      .from("logos")
+      .download(detalle.emisor.logo_path);
+    if (blob) {
+      const mime = blob.type || (detalle.emisor.logo_path.endsWith(".png") ? "image/png" : "image/jpeg");
+      const base64 = Buffer.from(await blob.arrayBuffer()).toString("base64");
+      logoSrc = `data:${mime};base64,${base64}`;
+    }
+  }
+
   const codigo =
     detalle.documento.codigo_formateado ??
     `BORRADOR-${detalle.documento.id.slice(0, 8)}`;
@@ -32,6 +47,12 @@ export async function GET(
       cliente: detalle.cliente,
       lineas: detalle.lineas,
       totales: detalle.documento,
+      clausulaTipo: getClausulaPorTipo(
+        detalle.emisor.clausulas_documentos,
+        detalle.documento.tipo,
+      ),
+      pieLegal: getPieLegalEfectivo(detalle.emisor),
+      logoSrc,
       hashCorto: detalle.registroFacturacion?.hash_actual.slice(0, 24) ?? null,
     }),
   );

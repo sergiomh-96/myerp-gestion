@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { hasPermission } from "@/lib/auth/context";
-import { createAction } from "@/lib/actions/create-action";
+import { getContexto, hasPermission } from "@/lib/auth/context";
+import { createAction, type ActionResult } from "@/lib/actions/create-action";
 import { parseCsv } from "@/lib/csv/parse";
 import {
   articuloSchema,
@@ -217,8 +217,8 @@ export const anadirOperacionEscandallo = createAction({
 
 export const activarEscandallo = createAction({
   schema: z.object({
-    escandallo_id: z.string().uuid(),
-    articulo_id: z.string().uuid(),
+    escandallo_id: z.string().trim().min(1, "ID obligatorio"),
+    articulo_id: z.string().trim().min(1, "ID obligatorio"),
   }),
   permission: { modulo: "catalogo", accion: "aprobar" },
   handler: async (input, ctx) => {
@@ -248,8 +248,8 @@ export const activarEscandallo = createAction({
 
 export const recalcularCosteEscandallo = createAction({
   schema: z.object({
-    escandallo_id: z.string().uuid(),
-    articulo_id: z.string().uuid(),
+    escandallo_id: z.string().trim().min(1, "ID obligatorio"),
+    articulo_id: z.string().trim().min(1, "ID obligatorio"),
   }),
   permission: { modulo: "catalogo", accion: "ver_costes" },
   handler: async (input) => {
@@ -266,8 +266,8 @@ export const recalcularCosteEscandallo = createAction({
 
 export const crearNuevaVersionEscandallo = createAction({
   schema: z.object({
-    escandallo_id: z.string().uuid(),
-    articulo_id: z.string().uuid(),
+    escandallo_id: z.string().trim().min(1, "ID obligatorio"),
+    articulo_id: z.string().trim().min(1, "ID obligatorio"),
   }),
   permission: { modulo: "catalogo", accion: "crear" },
   handler: async (input) => {
@@ -281,6 +281,185 @@ export const crearNuevaVersionEscandallo = createAction({
   },
 });
 
+const guardarEscandalloCompletoSchema = z.object({
+  escandallo_id: z.string().trim().min(1, "ID de escandallo obligatorio"),
+  articulo_id: z.string().trim().min(1, "ID de artículo obligatorio"),
+  lineas: z.array(
+    z.object({
+      id: z.string().trim().min(1).optional(),
+      componente_articulo_id: z.string().trim().min(1, "Componente obligatorio"),
+      cantidad: z.coerce.number().positive("Cantidad mayor que 0"),
+      unidad: z.string().trim().min(1).default("ud"),
+      merma_pct: z.coerce.number().min(0).max(100).default(0),
+      orden: z.coerce.number().int().min(0).default(0),
+    }),
+  ),
+  operaciones: z.array(
+    z.object({
+      id: z.string().trim().min(1).optional(),
+      nombre: z.string().trim().min(1, "Nombre de operación obligatorio"),
+      tiempo_minutos: z.coerce.number().min(0).default(0),
+      coste_hora: z.coerce.number().min(0).default(0),
+      orden: z.coerce.number().int().min(0).default(0),
+    }),
+  ),
+});
+
+export const guardarEscandalloCompleto = createAction({
+  schema: guardarEscandalloCompletoSchema,
+  permission: { modulo: "catalogo", accion: "editar" },
+  handler: async (input, ctx) => {
+    const supabase = await createClient();
+    const nowIso = new Date().toISOString();
+
+    // 1) Sincronizar líneas de componentes
+    const { data: existingLineas } = await supabase
+      .from("escandallo_lineas")
+      .select("id")
+      .eq("escandallo_id", input.escandallo_id)
+      .eq("organizacion_id", ctx.organizacion.id)
+      .is("eliminado_en", null);
+
+    const keepLineaIds = new Set(
+      input.lineas.map((l) => l.id).filter((id): id is string => Boolean(id)),
+    );
+    const removeLineaIds = (existingLineas ?? [])
+      .map((l) => l.id)
+      .filter((id) => !keepLineaIds.has(id));
+
+    if (removeLineaIds.length > 0) {
+      const { error } = await supabase
+        .from("escandallo_lineas")
+        .update({ eliminado_en: nowIso })
+        .in("id", removeLineaIds)
+        .eq("organizacion_id", ctx.organizacion.id);
+      if (error) throw new Error(error.message);
+    }
+
+    for (const l of input.lineas) {
+      if (l.id) {
+        const { error } = await supabase
+          .from("escandallo_lineas")
+          .update({
+            componente_articulo_id: l.componente_articulo_id,
+            cantidad: l.cantidad,
+            unidad: l.unidad,
+            merma_pct: l.merma_pct,
+            orden: l.orden,
+          })
+          .eq("id", l.id)
+          .eq("escandallo_id", input.escandallo_id)
+          .eq("organizacion_id", ctx.organizacion.id);
+        if (error) throw new Error(error.message);
+      } else {
+        const { error } = await supabase.from("escandallo_lineas").insert({
+          organizacion_id: ctx.organizacion.id,
+          escandallo_id: input.escandallo_id,
+          componente_articulo_id: l.componente_articulo_id,
+          cantidad: l.cantidad,
+          unidad: l.unidad,
+          merma_pct: l.merma_pct,
+          opcional: false,
+          orden: l.orden,
+        });
+        if (error) throw new Error(error.message);
+      }
+    }
+
+    // 2) Sincronizar operaciones (mano de obra)
+    const { data: existingOps } = await supabase
+      .from("escandallo_operaciones")
+      .select("id")
+      .eq("escandallo_id", input.escandallo_id)
+      .eq("organizacion_id", ctx.organizacion.id)
+      .is("eliminado_en", null);
+
+    const keepOpIds = new Set(
+      input.operaciones.map((o) => o.id).filter((id): id is string => Boolean(id)),
+    );
+    const removeOpIds = (existingOps ?? [])
+      .map((o) => o.id)
+      .filter((id) => !keepOpIds.has(id));
+
+    if (removeOpIds.length > 0) {
+      const { error } = await supabase
+        .from("escandallo_operaciones")
+        .update({ eliminado_en: nowIso })
+        .in("id", removeOpIds)
+        .eq("organizacion_id", ctx.organizacion.id);
+      if (error) throw new Error(error.message);
+    }
+
+    for (const op of input.operaciones) {
+      if (op.id) {
+        const { error } = await supabase
+          .from("escandallo_operaciones")
+          .update({
+            nombre: op.nombre,
+            tiempo_minutos: op.tiempo_minutos,
+            coste_hora: op.coste_hora,
+            orden: op.orden,
+          })
+          .eq("id", op.id)
+          .eq("escandallo_id", input.escandallo_id)
+          .eq("organizacion_id", ctx.organizacion.id);
+        if (error) throw new Error(error.message);
+      } else {
+        const { error } = await supabase.from("escandallo_operaciones").insert({
+          organizacion_id: ctx.organizacion.id,
+          escandallo_id: input.escandallo_id,
+          nombre: op.nombre,
+          tiempo_minutos: op.tiempo_minutos,
+          coste_hora: op.coste_hora,
+          orden: op.orden,
+        });
+        if (error) throw new Error(error.message);
+      }
+    }
+
+    // 3) Recalcular coste automáticamente si tiene permiso
+    if (hasPermission(ctx, "catalogo", "ver_costes")) {
+      await supabase.rpc("fn_calcular_coste_escandallo", {
+        p_escandallo_id: input.escandallo_id,
+      });
+    }
+
+    revalidatePath(`/catalogo/${input.articulo_id}`);
+    revalidatePath("/catalogo");
+    return { ok: true };
+  },
+});
+
+export const eliminarVersionEscandallo = createAction({
+  schema: z.object({
+    escandallo_id: z.string().trim().min(1, "ID de escandallo obligatorio"),
+    articulo_id: z.string().trim().min(1, "ID de artículo obligatorio"),
+  }),
+  permission: { modulo: "catalogo", accion: "borrar" },
+  handler: async (input, ctx) => {
+    const supabase = await createClient();
+    const { error } = await supabase
+      .from("escandallos")
+      .delete()
+      .eq("id", input.escandallo_id)
+      .eq("articulo_id", input.articulo_id)
+      .eq("organizacion_id", ctx.organizacion.id);
+
+    if (error) {
+      if (error.code === "23503") {
+        throw new Error(
+          "No se puede eliminar esta versión del escandallo porque está vinculada a órdenes de producción.",
+        );
+      }
+      throw new Error(error.message);
+    }
+
+    revalidatePath(`/catalogo/${input.articulo_id}`);
+    revalidatePath("/catalogo");
+    return { ok: true };
+  },
+});
+
 export const importarArticulosCsv = createAction({
   schema: importarArticulosCsvSchema,
   permission: { modulo: "catalogo", accion: "crear" },
@@ -288,30 +467,66 @@ export const importarArticulosCsv = createAction({
     const { rows } = parseCsv(input.csvText);
     if (rows.length === 0) throw new Error("El archivo CSV está vacío");
 
+    const supabase = await createClient();
+    const puedeVerCostes = hasPermission(ctx, "catalogo", "ver_costes");
+    const { data: ivas } = await supabase
+      .from("impuestos")
+      .select("id, porcentaje")
+      .eq("organizacion_id", ctx.organizacion.id)
+      .eq("tipo", "iva")
+      .eq("activo", true)
+      .is("eliminado_en", null);
+
+    const ivaByPct = new Map<number, string>();
+    for (const i of ivas ?? []) {
+      ivaByPct.set(Number(i.porcentaje), i.id);
+    }
+
     const validos: Array<{
-      organizacion_id: string;
-      referencia: string;
-      nombre: string;
-      tipo: "compraventa" | "ensamblado" | "componente" | "servicio";
-      unidad: string;
-      precio_venta: number;
+      articulo: {
+        organizacion_id: string;
+        referencia: string;
+        nombre: string;
+        descripcion: string | null;
+        tipo: "compraventa" | "ensamblado" | "componente" | "servicio";
+        unidad: string;
+        precio_venta: number;
+        traza: "ninguna" | "lote" | "serie";
+        iva_id: string | null;
+        controla_stock: boolean;
+      };
+      costeCompra: number | null;
     }> = [];
     const errores: string[] = [];
 
     rows.forEach((row, index) => {
-      const rawTipo = row["tipo"] ?? "compraventa";
+      const rawTipo = (row["tipo"] ?? "compraventa").toLowerCase();
       const tipo = ["compraventa", "ensamblado", "componente", "servicio"].includes(
         rawTipo,
       )
         ? (rawTipo as "compraventa" | "ensamblado" | "componente" | "servicio")
         : "compraventa";
 
+      const rawTraza = (row["traza"] || row["trazabilidad"] || "ninguna").toLowerCase();
+      const traza = ["ninguna", "lote", "serie"].includes(rawTraza)
+        ? (rawTraza as "ninguna" | "lote" | "serie")
+        : "ninguna";
+
+      const rawIva = (row["iva_pct"] || row["iva"] || "").replace(",", ".").replace("%", "").trim();
+      const ivaId = rawIva ? (ivaByPct.get(Number(rawIva)) ?? null) : null;
+
+      const rawCoste = (row["coste_compra"] || row["coste"] || "").replace(",", ".").trim();
+      const costeCompra = rawCoste !== "" && !Number.isNaN(Number(rawCoste)) ? Number(rawCoste) : null;
+
       const parsed = articuloSchema.safeParse({
         referencia: row["referencia"] || row["sku"] || "",
         nombre: row["nombre"] || "",
+        descripcion: row["descripcion"] || null,
         tipo,
         unidad: row["unidad"] || "ud",
         precio_venta: Number((row["precio_venta"] || row["precio"] || "0").replace(",", ".")),
+        traza,
+        iva_id: ivaId,
       });
       if (!parsed.success) {
         errores.push(
@@ -319,23 +534,261 @@ export const importarArticulosCsv = createAction({
         );
       } else {
         validos.push({
-          organizacion_id: ctx.organizacion.id,
-          referencia: parsed.data.referencia,
-          nombre: parsed.data.nombre,
-          tipo: parsed.data.tipo,
-          unidad: parsed.data.unidad,
-          precio_venta: parsed.data.precio_venta,
+          articulo: {
+            organizacion_id: ctx.organizacion.id,
+            referencia: parsed.data.referencia,
+            nombre: parsed.data.nombre,
+            descripcion: parsed.data.descripcion || null,
+            tipo: parsed.data.tipo,
+            unidad: parsed.data.unidad,
+            precio_venta: parsed.data.precio_venta,
+            traza: parsed.data.traza,
+            iva_id: parsed.data.iva_id || null,
+            controla_stock: parsed.data.tipo !== "servicio",
+          },
+          costeCompra,
         });
       }
     });
 
     if (validos.length > 0) {
-      const supabase = await createClient();
-      const { error } = await supabase.from("articulos").insert(validos);
+      const { data: inserted, error } = await supabase
+        .from("articulos")
+        .insert(validos.map((v) => v.articulo))
+        .select("id, referencia");
       if (error) throw new Error(error.message);
+
+      if (puedeVerCostes && inserted && inserted.length > 0) {
+        const costeByRef = new Map(
+          validos
+            .filter((v) => v.costeCompra !== null && v.costeCompra > 0)
+            .map((v) => [v.articulo.referencia, v.costeCompra as number]),
+        );
+        const costesRows = inserted
+          .filter((a) => costeByRef.has(a.referencia))
+          .map((a) => ({
+            organizacion_id: ctx.organizacion.id,
+            articulo_id: a.id,
+            variante_id: null,
+            coste_compra: costeByRef.get(a.referencia) ?? 0,
+          }));
+        if (costesRows.length > 0) {
+          await supabase.from("articulos_costes").insert(costesRows);
+        }
+      }
     }
 
     revalidatePath("/catalogo");
     return { importados: validos.length, errores };
+  },
+});
+
+const PRODUCTS_IMAGES_BUCKET = "products_images";
+const MAX_IMAGE_BYTES = 1024 * 1024; // 1 MB
+const ALLOWED_IMAGE_MIME: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
+export async function subirImagenArticulo(
+  formData: FormData,
+): Promise<ActionResult<{ imagenPath: string }>> {
+  const ctx = await getContexto();
+  if (!ctx) return { success: false, error: "Sesión no válida" };
+  if (!hasPermission(ctx, "catalogo", "editar")) {
+    return { success: false, error: "No tienes permiso para editar artículos" };
+  }
+
+  const articuloId = String(formData.get("articulo_id") ?? "");
+  const file = formData.get("file");
+
+  if (!z.string().trim().min(1, "ID obligatorio").safeParse(articuloId).success) {
+    return { success: false, error: "Artículo no válido" };
+  }
+  if (!(file instanceof File) || file.size === 0) {
+    return { success: false, error: "Selecciona una imagen" };
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    return { success: false, error: "La imagen supera el máximo permitido de 1 MB" };
+  }
+  const ext = ALLOWED_IMAGE_MIME[file.type];
+  if (!ext) {
+    return {
+      success: false,
+      error: "Formato no soportado. Usa JPG, PNG o WebP",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data: art } = await supabase
+    .from("articulos")
+    .select("id, imagen_path")
+    .eq("id", articuloId)
+    .eq("organizacion_id", ctx.organizacion.id)
+    .maybeSingle();
+
+  if (!art) {
+    return { success: false, error: "Artículo no encontrado" };
+  }
+
+  const storagePath = `${ctx.organizacion.id}/${articuloId}-${Date.now()}.${ext}`;
+  const buffer = new Uint8Array(await file.arrayBuffer());
+
+  const { error: uploadErr } = await supabase.storage
+    .from(PRODUCTS_IMAGES_BUCKET)
+    .upload(storagePath, buffer, {
+      contentType: file.type,
+      upsert: true,
+    });
+
+  if (uploadErr) {
+    return { success: false, error: uploadErr.message };
+  }
+
+  const { error: updErr } = await supabase
+    .from("articulos")
+    .update({ imagen_path: storagePath })
+    .eq("id", articuloId)
+    .eq("organizacion_id", ctx.organizacion.id);
+
+  if (updErr) {
+    return { success: false, error: updErr.message };
+  }
+
+  if (art.imagen_path) {
+    await supabase.storage.from(PRODUCTS_IMAGES_BUCKET).remove([art.imagen_path]);
+  }
+
+  revalidatePath("/catalogo");
+  revalidatePath(`/catalogo/${articuloId}`);
+  return { success: true, data: { imagenPath: storagePath } };
+}
+
+export const eliminarImagenArticulo = createAction({
+  schema: z.object({ articulo_id: z.string().trim().min(1, "ID obligatorio") }),
+  permission: { modulo: "catalogo", accion: "editar" },
+  handler: async (input, ctx) => {
+    const supabase = await createClient();
+    const { data: art } = await supabase
+      .from("articulos")
+      .select("imagen_path")
+      .eq("id", input.articulo_id)
+      .eq("organizacion_id", ctx.organizacion.id)
+      .maybeSingle();
+
+    if (art?.imagen_path) {
+      await supabase.storage.from(PRODUCTS_IMAGES_BUCKET).remove([art.imagen_path]);
+    }
+
+    const { error } = await supabase
+      .from("articulos")
+      .update({ imagen_path: null })
+      .eq("id", input.articulo_id)
+      .eq("organizacion_id", ctx.organizacion.id);
+
+    if (error) throw new Error(error.message);
+    revalidatePath("/catalogo");
+    revalidatePath(`/catalogo/${input.articulo_id}`);
+    return { ok: true };
+  },
+});
+
+export const duplicarArticulo = createAction({
+  schema: z.object({ id: z.string().trim().min(1, "ID obligatorio") }),
+  permission: { modulo: "catalogo", accion: "crear" },
+  handler: async (input, ctx) => {
+    const supabase = await createClient();
+    const { data: orig, error: origErr } = await supabase
+      .from("articulos")
+      .select("*")
+      .eq("id", input.id)
+      .eq("organizacion_id", ctx.organizacion.id)
+      .is("eliminado_en", null)
+      .single();
+
+    if (origErr || !orig) {
+      throw new Error("Artículo no encontrado");
+    }
+
+    // Generar referencia única (SKU) evitando colisión con unique(organizacion_id, referencia)
+    const baseRef = `${orig.referencia}-COPIA`;
+    const { data: existingRefs } = await supabase
+      .from("articulos")
+      .select("referencia")
+      .eq("organizacion_id", ctx.organizacion.id)
+      .ilike("referencia", `${baseRef}%`);
+
+    const usedRefs = new Set((existingRefs ?? []).map((r) => r.referencia.toUpperCase()));
+    let nuevaRef = baseRef;
+    let counter = 2;
+    while (usedRefs.has(nuevaRef.toUpperCase())) {
+      nuevaRef = `${baseRef}-${counter}`;
+      counter++;
+    }
+
+    const { data: nuevo, error: insErr } = await supabase
+      .from("articulos")
+      .insert({
+        organizacion_id: ctx.organizacion.id,
+        referencia: nuevaRef,
+        nombre: `${orig.nombre} (copia)`,
+        descripcion: orig.descripcion,
+        tipo: orig.tipo,
+        categoria_id: orig.categoria_id,
+        unidad: orig.unidad,
+        precio_venta: orig.precio_venta,
+        iva_id: orig.iva_id,
+        controla_stock: orig.controla_stock,
+        traza: orig.traza,
+        stock_minimo: orig.stock_minimo,
+        activo: orig.activo,
+      })
+      .select("*")
+      .single();
+
+    if (insErr || !nuevo) {
+      throw new Error(insErr?.message ?? "Error al duplicar artículo");
+    }
+
+    // Copiar imagen en Storage si el original tiene imagen
+    if (orig.imagen_path) {
+      const ext = orig.imagen_path.split(".").pop() || "jpg";
+      const newPath = `${ctx.organizacion.id}/${nuevo.id}-${Date.now()}.${ext}`;
+      const { error: copyErr } = await supabase.storage
+        .from(PRODUCTS_IMAGES_BUCKET)
+        .copy(orig.imagen_path, newPath);
+      if (!copyErr) {
+        await supabase
+          .from("articulos")
+          .update({ imagen_path: newPath })
+          .eq("id", nuevo.id)
+          .eq("organizacion_id", ctx.organizacion.id);
+      }
+    }
+
+    // Copiar coste base si el usuario tiene permiso
+    if (hasPermission(ctx, "catalogo", "ver_costes")) {
+      const { data: costeOrig } = await supabase
+        .from("articulos_costes")
+        .select("coste_compra, coste_escandallo")
+        .eq("articulo_id", orig.id)
+        .is("variante_id", null)
+        .is("eliminado_en", null)
+        .maybeSingle();
+
+      if (costeOrig) {
+        await supabase.from("articulos_costes").insert({
+          organizacion_id: ctx.organizacion.id,
+          articulo_id: nuevo.id,
+          variante_id: null,
+          coste_compra: costeOrig.coste_compra,
+          coste_escandallo: costeOrig.coste_escandallo,
+        });
+      }
+    }
+
+    revalidatePath("/catalogo");
+    return nuevo;
   },
 });

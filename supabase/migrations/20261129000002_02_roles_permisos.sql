@@ -3,7 +3,7 @@
 -- =============================================================================
 
 create table public.permisos (
-  id          uuid primary key default gen_random_uuid(),
+  id          text primary key default public.fn_gen_id6(),
   modulo      text not null,
   accion      text not null,
   descripcion text not null,
@@ -11,8 +11,8 @@ create table public.permisos (
 );
 
 create table public.roles (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
   nombre          text not null,
   codigo          text not null,
   descripcion     text,
@@ -31,8 +31,8 @@ create trigger trg_roles_actualizado
   for each row execute function public.fn_set_actualizado_en();
 
 create table public.roles_permisos (
-  rol_id     uuid not null references public.roles(id) on delete cascade,
-  permiso_id uuid not null references public.permisos(id) on delete cascade,
+  rol_id     text not null references public.roles(id) on delete cascade,
+  permiso_id text not null references public.permisos(id) on delete cascade,
   primary key (rol_id, permiso_id)
 );
 

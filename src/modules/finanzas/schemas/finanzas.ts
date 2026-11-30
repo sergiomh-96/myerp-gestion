@@ -2,10 +2,10 @@ import { z } from "zod";
 import { isValidIban, normalizeIban } from "@/lib/validation/iban";
 
 export const cobroPagoSchema = z.object({
-  vencimiento_id: z.string().uuid(),
+  vencimiento_id: z.string().trim().min(1, "ID obligatorio"),
   importe: z.coerce.number().positive("El importe debe ser mayor que 0"),
   fecha: z.string().min(10),
-  cuenta_bancaria_id: z.string().uuid().optional().nullable().or(z.literal("")),
+  cuenta_bancaria_id: z.string().trim().min(1, "ID obligatorio").optional().nullable().or(z.literal("")),
   referencia: z.string().trim().optional().nullable(),
 });
 

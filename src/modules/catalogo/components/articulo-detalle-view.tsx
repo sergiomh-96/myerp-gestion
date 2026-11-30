@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, Calculator, CheckCircle2, Copy, Layers, Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Calculator, CheckCircle2, Copy, ImagePlus, Layers, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Tables } from "@/types/database.types";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -25,22 +26,34 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/layout/status-badge";
 import { formatCurrency } from "@/lib/math/money";
 import { calculateMarginPercent } from "@/lib/math/bom";
 import {
   activarEscandallo,
-  anadirLineaEscandallo,
-  anadirOperacionEscandallo,
   crearEscandallo,
   crearNuevaVersionEscandallo,
+  duplicarArticulo,
+  eliminarImagenArticulo,
+  eliminarVersionEscandallo,
   guardarCosteArticulo,
+  guardarEscandalloCompleto,
   guardarVariante,
   recalcularCosteEscandallo,
+  subirImagenArticulo,
 } from "@/modules/catalogo/actions/catalogo";
 
 interface ArticuloDetalleViewProps {
   articulo: Tables<"articulos">;
+  imagenUrl: string | null;
   variantes: Tables<"articulos_variantes">[];
   costeBase: Tables<"articulos_costes"> | null;
   escandallos: Tables<"escandallos">[];
@@ -59,17 +72,6 @@ interface ArticuloDetalleViewProps {
     tiempo_minutos: number;
     coste_hora: number;
   }[];
-  explosion: {
-    nivel: number;
-    componente_articulo_id: string;
-    referencia: string;
-    nombre: string;
-    tipo: string;
-    unidad: string;
-    cantidad_neta: number;
-    cantidad_con_merma: number;
-    es_hoja: boolean;
-  }[];
   dondeSeUsa: {
     escandallo_id: string;
     articulo_padre_id: string;
@@ -84,28 +86,86 @@ interface ArticuloDetalleViewProps {
     id: string;
     referencia: string;
     nombre: string;
+    descripcion: string | null;
     tipo: string;
     unidad: string;
+    coste_compra: number;
   }[];
   puedeVerCostes: boolean;
   puedeEditar: boolean;
 }
 
+interface EditableCompRow {
+  key: string;
+  id?: string;
+  componente_articulo_id: string;
+  cantidad: string;
+  merma_pct: string;
+}
+
+interface EditableOpRow {
+  key: string;
+  id?: string;
+  nombre: string;
+  tiempo_minutos: string;
+  coste_hora: string;
+}
+
+const MIN_ESCANDALLO_ROWS = 10;
+
+function buildInitialCompRows(
+  lineas: ArticuloDetalleViewProps["lineas"],
+): EditableCompRow[] {
+  const rows: EditableCompRow[] = lineas.map((l, idx) => ({
+    key: `line-${l.id}-${idx}`,
+    id: l.id,
+    componente_articulo_id: l.componente_articulo_id,
+    cantidad: String(l.cantidad),
+    merma_pct: String(l.merma_pct),
+  }));
+  while (rows.length < MIN_ESCANDALLO_ROWS) {
+    rows.push({
+      key: `empty-${rows.length}`,
+      componente_articulo_id: "",
+      cantidad: "1",
+      merma_pct: "0",
+    });
+  }
+  return rows;
+}
+
+function buildInitialOpRows(
+  operaciones: ArticuloDetalleViewProps["operaciones"],
+): EditableOpRow[] {
+  return operaciones.map((op, idx) => ({
+    key: `op-${op.id}-${idx}`,
+    id: op.id,
+    nombre: op.nombre,
+    tiempo_minutos: String(op.tiempo_minutos),
+    coste_hora: String(op.coste_hora),
+  }));
+}
+
 export function ArticuloDetalleView({
   articulo,
+  imagenUrl,
   variantes,
   costeBase,
   escandallos,
   escandalloActivo,
   lineas,
   operaciones,
-  explosion,
   dondeSeUsa,
   componentesDisponibles,
   puedeVerCostes,
   puedeEditar,
 }: ArticuloDetalleViewProps) {
+  const router = useRouter();
   const [isPending, startTransition] = React.useTransition();
+  const [confirmDeleteVersion, setConfirmDeleteVersion] = React.useState(false);
+  const [activeTab, setActiveTab] = React.useState(
+    articulo.tipo === "ensamblado" || escandallos.length > 0 ? "escandallo" : "general",
+  );
 
   // Variante nueva
   const [vSku, setVSku] = React.useState("");
@@ -117,20 +177,44 @@ export function ArticuloDetalleView({
     String(costeBase?.coste_compra ?? 0),
   );
 
-  // Nueva línea escandallo
-  const [compId, setCompId] = React.useState(componentesDisponibles[0]?.id ?? "");
-  const [cant, setCant] = React.useState("1");
-  const [merma, setMerma] = React.useState("0");
+  // Filas editables del escandallo (mínimo 10 filas vacías por defecto)
+  const escSyncKey = `${escandalloActivo?.id ?? "none"}:${lineas.map((l) => `${l.id}-${l.cantidad}-${l.merma_pct}`).join(",")}:${operaciones.map((o) => `${o.id}-${o.tiempo_minutos}-${o.coste_hora}`).join(",")}`;
+  const [prevEscSyncKey, setPrevEscSyncKey] = React.useState(escSyncKey);
+  const [compRows, setCompRows] = React.useState<EditableCompRow[]>(() =>
+    buildInitialCompRows(lineas),
+  );
+  const [opRows, setOpRows] = React.useState<EditableOpRow[]>(() =>
+    buildInitialOpRows(operaciones),
+  );
+  const rowSeqRef = React.useRef(100);
 
-  // Nueva operación escandallo
-  const [opNombre, setOpNombre] = React.useState("");
-  const [opMin, setOpMin] = React.useState("15");
-  const [opCosteHora, setOpCosteHora] = React.useState("20");
+  if (escSyncKey !== prevEscSyncKey) {
+    setPrevEscSyncKey(escSyncKey);
+    setCompRows(buildInitialCompRows(lineas));
+    setOpRows(buildInitialOpRows(operaciones));
+  }
 
   const compMap = new Map(componentesDisponibles.map((c) => [c.id, c]));
   const costeActual =
     costeBase?.coste_escandallo ?? costeBase?.coste_compra ?? 0;
   const margen = calculateMarginPercent(articulo.precio_venta, costeActual);
+
+  const totalMateriales = compRows.reduce((acc, row) => {
+    if (!row.componente_articulo_id) return acc;
+    const comp = compMap.get(row.componente_articulo_id);
+    if (!comp) return acc;
+    const cantNum = Number(row.cantidad || 0);
+    if (Number.isNaN(cantNum) || cantNum <= 0) return acc;
+    return acc + comp.coste_compra * cantNum;
+  }, 0);
+
+  const totalManoObra = opRows.reduce((acc, op) => {
+    if (!op.nombre.trim()) return acc;
+    const mins = Number(op.tiempo_minutos || 0);
+    const costeH = Number(op.coste_hora || 0);
+    if (Number.isNaN(mins) || Number.isNaN(costeH)) return acc;
+    return acc + (mins / 60) * costeH;
+  }, 0);
 
   function handleAddVariante(e: React.FormEvent) {
     e.preventDefault();
@@ -149,6 +233,32 @@ export function ArticuloDetalleView({
         setVNombre("");
         setVPrecio("");
       }
+    });
+  }
+
+  function handleUploadImage(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      toast.error("La imagen supera el máximo permitido de 1 MB");
+      e.target.value = "";
+      return;
+    }
+    const fd = new FormData();
+    fd.append("articulo_id", articulo.id);
+    fd.append("file", file);
+    startTransition(async () => {
+      const res = await subirImagenArticulo(fd);
+      if (!res.success) toast.error(res.error);
+      else toast.success("Imagen guardada en products_images");
+    });
+  }
+
+  function handleDeleteImage() {
+    startTransition(async () => {
+      const res = await eliminarImagenArticulo({ articulo_id: articulo.id });
+      if (!res.success) toast.error(res.error);
+      else toast.success("Imagen eliminada");
     });
   }
 
@@ -172,49 +282,112 @@ export function ArticuloDetalleView({
         coste_indirecto: 0,
       });
       if (!res.success) toast.error(res.error);
-      else toast.success("Escandallo V1 creado en borrador");
-    });
-  }
-
-  function handleAddLinea(e: React.FormEvent) {
-    e.preventDefault();
-    if (!escandalloActivo) return;
-    startTransition(async () => {
-      const comp = compMap.get(compId);
-      const res = await anadirLineaEscandallo({
-        escandallo_id: escandalloActivo.id,
-        articulo_padre_id: articulo.id,
-        componente_articulo_id: compId,
-        cantidad: Number(cant),
-        unidad: comp?.unidad ?? "ud",
-        merma_pct: Number(merma || 0),
-        opcional: false,
-      });
-      if (!res.success) toast.error(res.error);
       else {
-        toast.success("Componente añadido al escandallo");
-        setCant("1");
-        setMerma("0");
+        toast.success("Escandallo V1 creado en borrador");
+        setActiveTab("escandallo");
+        router.replace(`/catalogo/${articulo.id}?escandallo=${res.data.id}`);
       }
     });
   }
 
-  function handleAddOperacion(e: React.FormEvent) {
-    e.preventDefault();
+  function handleAddCompRow() {
+    rowSeqRef.current += 1;
+    setCompRows((prev) => [
+      ...prev,
+      {
+        key: `extra-${rowSeqRef.current}`,
+        componente_articulo_id: "",
+        cantidad: "1",
+        merma_pct: "0",
+      },
+    ]);
+  }
+
+  function handleUpdateCompRow(
+    key: string,
+    patch: Partial<EditableCompRow>,
+  ) {
+    setCompRows((prev) =>
+      prev.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+    );
+  }
+
+  function handleClearOrRemoveCompRow(key: string) {
+    setCompRows((prev) => {
+      if (prev.length > MIN_ESCANDALLO_ROWS) {
+        return prev.filter((r) => r.key !== key);
+      }
+      return prev.map((r) =>
+        r.key === key
+          ? {
+              key: r.key,
+              componente_articulo_id: "",
+              cantidad: "1",
+              merma_pct: "0",
+            }
+          : r,
+      );
+    });
+  }
+
+  function handleAddOpRow() {
+    rowSeqRef.current += 1;
+    setOpRows((prev) => [
+      ...prev,
+      {
+        key: `op-new-${rowSeqRef.current}`,
+        nombre: "",
+        tiempo_minutos: "15",
+        coste_hora: "20",
+      },
+    ]);
+  }
+
+  function handleUpdateOpRow(key: string, patch: Partial<EditableOpRow>) {
+    setOpRows((prev) =>
+      prev.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+    );
+  }
+
+  function handleRemoveOpRow(key: string) {
+    setOpRows((prev) => prev.filter((r) => r.key !== key));
+  }
+
+  function handleGuardarEscandallo() {
     if (!escandalloActivo) return;
+    const lineasValidas = compRows
+      .filter((r) => Boolean(r.componente_articulo_id))
+      .map((r, idx) => {
+        const comp = compMap.get(r.componente_articulo_id);
+        return {
+          id: r.id,
+          componente_articulo_id: r.componente_articulo_id,
+          cantidad: Number(r.cantidad || 1),
+          unidad: comp?.unidad ?? "ud",
+          merma_pct: Number(r.merma_pct || 0),
+          orden: idx,
+        };
+      });
+
+    const operacionesValidas = opRows
+      .filter((o) => o.nombre.trim().length > 0)
+      .map((o, idx) => ({
+        id: o.id,
+        nombre: o.nombre.trim(),
+        tiempo_minutos: Number(o.tiempo_minutos || 0),
+        coste_hora: Number(o.coste_hora || 0),
+        orden: idx,
+      }));
+
     startTransition(async () => {
-      const res = await anadirOperacionEscandallo({
+      const res = await guardarEscandalloCompleto({
         escandallo_id: escandalloActivo.id,
-        articulo_padre_id: articulo.id,
-        nombre: opNombre,
-        tiempo_minutos: Number(opMin),
-        coste_hora: Number(opCosteHora),
+        articulo_id: articulo.id,
+        lineas: lineasValidas,
+        operaciones: operacionesValidas,
       });
       if (!res.success) toast.error(res.error);
-      else {
-        toast.success("Operación añadida");
-        setOpNombre("");
-      }
+      else toast.success("Escandallo guardado");
     });
   }
 
@@ -254,27 +427,73 @@ export function ArticuloDetalleView({
         articulo_id: articulo.id,
       });
       if (!res.success) toast.error(res.error);
-      else toast.success("Nueva versión creada en borrador");
+      else {
+        toast.success("Nueva versión creada en borrador");
+        setActiveTab("escandallo");
+        if (res.data.nuevoEscandalloId) {
+          router.replace(`/catalogo/${articulo.id}?escandallo=${res.data.nuevoEscandalloId}`);
+        }
+      }
+    });
+  }
+
+  function handleEliminarVersion() {
+    if (!escandalloActivo) return;
+    startTransition(async () => {
+      const res = await eliminarVersionEscandallo({
+        escandallo_id: escandalloActivo.id,
+        articulo_id: articulo.id,
+      });
+      if (!res.success) toast.error(res.error);
+      else {
+        toast.success(`Versión V${escandalloActivo.version} eliminada`);
+        setConfirmDeleteVersion(false);
+        router.replace(`/catalogo/${articulo.id}`);
+      }
+    });
+  }
+
+  function handleDuplicateArticulo() {
+    startTransition(async () => {
+      const res = await duplicarArticulo({ id: articulo.id });
+      if (!res.success) toast.error(res.error);
+      else {
+        toast.success(`Artículo duplicado: ${res.data.referencia}`);
+        router.push(`/catalogo/${res.data.id}`);
+      }
     });
   }
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <Link
-          href="/catalogo"
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Volver al catálogo
-        </Link>
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs font-medium">
-            {articulo.referencia}
-          </span>
-          <h1 className="text-2xl font-semibold">{articulo.nombre}</h1>
-          <StatusBadge status={articulo.activo ? "activo" : "inactivo"} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <Link
+            href="/catalogo"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Volver al catálogo
+          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs font-medium">
+              {articulo.referencia}
+            </span>
+            <h1 className="text-2xl font-semibold">{articulo.nombre}</h1>
+            <StatusBadge status={articulo.activo ? "activo" : "inactivo"} />
+          </div>
         </div>
+        {puedeEditar ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isPending}
+            onClick={handleDuplicateArticulo}
+          >
+            <Copy className="mr-1.5 h-3.5 w-3.5" />
+            Duplicar artículo
+          </Button>
+        ) : null}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -321,7 +540,7 @@ export function ArticuloDetalleView({
         ) : null}
       </div>
 
-      <Tabs defaultValue={articulo.tipo === "ensamblado" ? "escandallo" : "general"} className="space-y-4">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList className="w-full justify-start overflow-x-auto">
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="variantes">Variantes ({variantes.length})</TabsTrigger>
@@ -332,6 +551,56 @@ export function ArticuloDetalleView({
         </TabsList>
 
         <TabsContent value="general" className="grid gap-6 md:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Imagen del producto</CardTitle>
+              <CardDescription>
+                JPG, PNG o WebP (máx. 1 MB) alojada en Supabase Storage (products_images).
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {imagenUrl ? (
+                <div className="overflow-hidden rounded-lg border bg-muted/20">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={imagenUrl}
+                    alt={articulo.nombre}
+                    className="h-48 w-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="flex h-40 flex-col items-center justify-center rounded-lg border border-dashed text-muted-foreground">
+                  <ImagePlus className="mb-2 h-6 w-6" />
+                  <span className="text-xs">Sin imagen asignada</span>
+                </div>
+              )}
+
+              {puedeEditar ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={isPending}
+                    onChange={handleUploadImage}
+                    className="max-w-xs"
+                  />
+                  {imagenUrl ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isPending}
+                      onClick={handleDeleteImage}
+                    >
+                      <Trash2 className="mr-1.5 h-3.5 w-3.5 text-rose-600" />
+                      Eliminar
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Propiedades</CardTitle>
@@ -470,11 +739,29 @@ export function ArticuloDetalleView({
             </Card>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-4">
-                <div className="flex items-center gap-3">
-                  <span className="font-semibold">
-                    Versión V{escandalloActivo.version}
-                  </span>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="w-48">
+                    <Select
+                      value={escandalloActivo.id}
+                      onValueChange={(v) => {
+                        if (v && v !== escandalloActivo.id) {
+                          router.replace(`/catalogo/${articulo.id}?escandallo=${v}`);
+                        }
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {escandallos.map((e) => (
+                          <SelectItem key={e.id} value={e.id}>
+                            Versión V{e.version} ({e.estado})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                   <StatusBadge
                     status={
                       escandalloActivo.estado === "vigente"
@@ -499,7 +786,7 @@ export function ArticuloDetalleView({
                     </Button>
                   ) : null}
                   {puedeEditar && escandalloActivo.estado === "borrador" ? (
-                    <Button size="sm" onClick={handleActivar} disabled={isPending}>
+                    <Button size="sm" variant="outline" onClick={handleActivar} disabled={isPending}>
                       <CheckCircle2 className="mr-1.5 h-4 w-4" />
                       Marcar vigente
                     </Button>
@@ -515,175 +802,401 @@ export function ArticuloDetalleView({
                       Nueva versión
                     </Button>
                   ) : null}
+                  {puedeEditar ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-rose-600 hover:text-rose-700"
+                      onClick={() => setConfirmDeleteVersion(true)}
+                      disabled={isPending}
+                    >
+                      <Trash2 className="mr-1.5 h-4 w-4" />
+                      Eliminar versión
+                    </Button>
+                  ) : null}
+                  {puedeEditar ? (
+                    <Button
+                      size="sm"
+                      onClick={handleGuardarEscandallo}
+                      disabled={isPending}
+                    >
+                      <Save className="mr-1.5 h-4 w-4" />
+                      {isPending ? "Guardando..." : "Guardar escandallo"}
+                    </Button>
+                  ) : null}
                 </div>
               </div>
 
-              {/* Líneas directas del escandallo */}
+              {/* Tabla unificada de componentes y operaciones */}
               <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Componentes directos</CardTitle>
+                <CardHeader className="flex flex-row items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base">Componentes y operaciones</CardTitle>
+                    <CardDescription>
+                      Selecciona los artículos de cada fila, indica cantidad y merma, y añade operaciones de mano de obra.
+                    </CardDescription>
+                  </div>
+                  {puedeEditar ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleAddCompRow}
+                      disabled={isPending}
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" />
+                      Añadir fila
+                    </Button>
+                  ) : null}
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Componente</TableHead>
-                        <TableHead className="text-right">Cantidad</TableHead>
-                        <TableHead className="text-right">Merma %</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {lineas.map((l) => {
-                        const c = compMap.get(l.componente_articulo_id);
-                        return (
-                          <TableRow key={l.id}>
-                            <TableCell>
-                              <span className="font-mono text-xs text-muted-foreground">
-                                {c?.referencia ?? "—"}
-                              </span>{" "}
-                              <span className="font-medium">{c?.nombre ?? l.componente_articulo_id}</span>
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">
-                              {l.cantidad} {l.unidad}
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">
-                              {l.merma_pct} %
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-
-                  {puedeEditar ? (
-                    <form onSubmit={handleAddLinea} className="grid gap-2 border-t pt-4 sm:grid-cols-4">
-                      <Select value={compId} onValueChange={(v) => v && setCompId(v)}>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Componente" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {componentesDisponibles.map((c) => (
-                            <SelectItem key={c.id} value={c.id}>
-                              {c.referencia} — {c.nombre}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Input
-                        type="number"
-                        step="0.0001"
-                        placeholder="Cantidad"
-                        className="tabular-nums"
-                        value={cant}
-                        onChange={(e) => setCant(e.target.value)}
-                        required
-                      />
-                      <Input
-                        type="number"
-                        step="0.01"
-                        placeholder="Merma %"
-                        className="tabular-nums"
-                        value={merma}
-                        onChange={(e) => setMerma(e.target.value)}
-                      />
-                      <Button type="submit" disabled={isPending || !compId}>
-                        <Plus className="mr-1 h-4 w-4" />
-                        Añadir línea
-                      </Button>
-                    </form>
-                  ) : null}
-                </CardContent>
-              </Card>
-
-              {/* Explosión multinivel */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Explosión multinivel (1 unidad)</CardTitle>
-                  <CardDescription>
-                    Árbol completo calculado en PostgreSQL con mermas acumuladas.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  {explosion.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Añade líneas para ver la explosión.</p>
-                  ) : (
+                  <div className="overflow-x-auto rounded-md border">
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Nivel</TableHead>
-                          <TableHead>Componente</TableHead>
-                          <TableHead className="text-right">Cant. neta</TableHead>
-                          <TableHead className="text-right">Con merma</TableHead>
+                          <TableHead className="w-52">Referencia</TableHead>
+                          <TableHead className="min-w-48">Descripción</TableHead>
+                          <TableHead className="w-28 text-right">Cantidad</TableHead>
+                          <TableHead className="w-24 text-right">Merma %</TableHead>
+                          <TableHead className="w-32 text-right">Coste (compra)</TableHead>
+                          <TableHead className="w-32 text-right">Coste total</TableHead>
+                          {puedeEditar ? <TableHead className="w-10" /> : null}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {explosion.map((row, idx) => (
-                          <TableRow key={`${row.componente_articulo_id}-${idx}`}>
-                            <TableCell className="tabular-nums">N{row.nivel}</TableCell>
-                            <TableCell style={{ paddingLeft: `${row.nivel * 12}px` }}>
-                              <span className="font-mono text-xs text-muted-foreground">
-                                {row.referencia}
-                              </span>{" "}
-                              <span className={row.es_hoja ? "" : "font-semibold"}>
-                                {row.nombre}
+                        {compRows.map((row) => {
+                          const comp = row.componente_articulo_id
+                            ? compMap.get(row.componente_articulo_id)
+                            : undefined;
+                          const cantNum = Number(row.cantidad || 0);
+                          const costeUnit = comp ? comp.coste_compra : 0;
+                          const costeTotal =
+                            comp && !Number.isNaN(cantNum) ? costeUnit * cantNum : 0;
+
+                          return (
+                            <TableRow key={row.key}>
+                              <TableCell className="py-1.5">
+                                {puedeEditar ? (
+                                  <Select
+                                    value={row.componente_articulo_id || "none"}
+                                    onValueChange={(v) =>
+                                      handleUpdateCompRow(row.key, {
+                                        componente_articulo_id:
+                                          !v || v === "none" ? "" : v,
+                                      })
+                                    }
+                                  >
+                                    <SelectTrigger className="h-8 text-xs">
+                                      <SelectValue placeholder="Sin seleccionar">
+                                        {comp ? comp.referencia : "Sin seleccionar"}
+                                      </SelectValue>
+                                    </SelectTrigger>
+                                    <SelectContent
+                                      align="start"
+                                      alignItemWithTrigger={false}
+                                      className="w-[calc(var(--anchor-width)*2)] min-w-[26rem]"
+                                    >
+                                      <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3 border-b bg-muted/40 px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                        <span>Referencia</span>
+                                        <span>Descripción</span>
+                                      </div>
+                                      <SelectItem value="none">
+                                        <span className="text-xs text-muted-foreground">
+                                          Sin seleccionar
+                                        </span>
+                                      </SelectItem>
+                                      {componentesDisponibles.map((c) => (
+                                        <SelectItem key={c.id} value={c.id}>
+                                          <span className="grid w-full min-w-0 grid-cols-[9rem_minmax(0,1fr)] items-center gap-3">
+                                            <span className="truncate font-mono text-xs font-medium">
+                                              {c.referencia}
+                                            </span>
+                                            <span className="truncate text-xs text-muted-foreground">
+                                              {c.nombre}
+                                            </span>
+                                          </span>
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                ) : (
+                                  <span className="font-mono text-xs">
+                                    {comp?.referencia ?? "—"}
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell className="py-1.5 text-sm">
+                                {comp ? (
+                                  <div>
+                                    <span className="font-medium">{comp.nombre}</span>
+                                    {comp.descripcion ? (
+                                      <span className="block truncate text-xs text-muted-foreground">
+                                        {comp.descripcion}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">—</span>
+                                )}
+                              </TableCell>
+                              <TableCell className="py-1.5 text-right">
+                                {puedeEditar ? (
+                                  <Input
+                                    type="number"
+                                    step="0.0001"
+                                    min="0"
+                                    disabled={!comp}
+                                    className="h-8 text-right text-xs tabular-nums"
+                                    value={comp ? row.cantidad : ""}
+                                    placeholder="—"
+                                    onChange={(e) =>
+                                      handleUpdateCompRow(row.key, {
+                                        cantidad: e.target.value,
+                                      })
+                                    }
+                                  />
+                                ) : (
+                                  <span className="tabular-nums">
+                                    {comp ? `${row.cantidad} ${comp.unidad}` : "—"}
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell className="py-1.5 text-right">
+                                {puedeEditar ? (
+                                  <Input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    max="100"
+                                    disabled={!comp}
+                                    className="h-8 text-right text-xs tabular-nums"
+                                    value={comp ? row.merma_pct : ""}
+                                    placeholder="—"
+                                    onChange={(e) =>
+                                      handleUpdateCompRow(row.key, {
+                                        merma_pct: e.target.value,
+                                      })
+                                    }
+                                  />
+                                ) : (
+                                  <span className="tabular-nums">
+                                    {comp ? `${row.merma_pct} %` : "—"}
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell className="py-1.5 text-right text-sm tabular-nums">
+                                {puedeVerCostes && comp
+                                  ? formatCurrency(costeUnit)
+                                  : "—"}
+                              </TableCell>
+                              <TableCell className="py-1.5 text-right text-sm font-medium tabular-nums">
+                                {puedeVerCostes && comp
+                                  ? formatCurrency(costeTotal)
+                                  : "—"}
+                              </TableCell>
+                              {puedeEditar ? (
+                                <TableCell className="py-1.5 text-right">
+                                  {comp || compRows.length > MIN_ESCANDALLO_ROWS ? (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7"
+                                      title={
+                                        compRows.length > MIN_ESCANDALLO_ROWS
+                                          ? "Eliminar fila"
+                                          : "Vaciar fila"
+                                      }
+                                      onClick={() => handleClearOrRemoveCompRow(row.key)}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-rose-600" />
+                                    </Button>
+                                  ) : null}
+                                </TableCell>
+                              ) : null}
+                            </TableRow>
+                          );
+                        })}
+
+                        {/* Separador de Operaciones (mano de obra) dentro de la misma tabla */}
+                        <TableRow className="border-t-2 bg-muted/50 hover:bg-muted/50">
+                          <TableCell
+                            colSpan={puedeEditar ? 7 : 6}
+                            className="py-2"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                Operaciones (mano de obra)
                               </span>
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">
-                              {row.cantidad_neta} {row.unidad}
-                            </TableCell>
-                            <TableCell className="text-right font-medium tabular-nums">
-                              {row.cantidad_con_merma} {row.unidad}
+                              {puedeEditar ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs"
+                                  onClick={handleAddOpRow}
+                                  disabled={isPending}
+                                >
+                                  <Plus className="mr-1 h-3 w-3" />
+                                  Añadir operación
+                                </Button>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+
+                        {opRows.length === 0 ? (
+                          <TableRow>
+                            <TableCell
+                              colSpan={puedeEditar ? 7 : 6}
+                              className="py-3 text-center text-xs text-muted-foreground"
+                            >
+                              Sin operaciones de mano de obra añadidas.
                             </TableCell>
                           </TableRow>
-                        ))}
+                        ) : (
+                          opRows.map((op) => {
+                            const mins = Number(op.tiempo_minutos || 0);
+                            const costeH = Number(op.coste_hora || 0);
+                            const opTotal =
+                              !Number.isNaN(mins) && !Number.isNaN(costeH)
+                                ? (mins / 60) * costeH
+                                : 0;
+
+                            return (
+                              <TableRow key={op.key} className="bg-muted/15">
+                                <TableCell className="py-1.5">
+                                  <span className="inline-flex rounded bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
+                                    MO
+                                  </span>
+                                </TableCell>
+                                <TableCell className="py-1.5">
+                                  {puedeEditar ? (
+                                    <Input
+                                      className="h-8 text-xs"
+                                      placeholder="Ej. Montaje, programación firmware..."
+                                      value={op.nombre}
+                                      onChange={(e) =>
+                                        handleUpdateOpRow(op.key, {
+                                          nombre: e.target.value,
+                                        })
+                                      }
+                                    />
+                                  ) : (
+                                    <span className="font-medium">{op.nombre}</span>
+                                  )}
+                                </TableCell>
+                                <TableCell className="py-1.5 text-right">
+                                  {puedeEditar ? (
+                                    <div className="flex items-center justify-end gap-1">
+                                      <Input
+                                        type="number"
+                                        min="0"
+                                        className="h-8 w-20 text-right text-xs tabular-nums"
+                                        value={op.tiempo_minutos}
+                                        onChange={(e) =>
+                                          handleUpdateOpRow(op.key, {
+                                            tiempo_minutos: e.target.value,
+                                          })
+                                        }
+                                      />
+                                      <span className="text-xs text-muted-foreground">min</span>
+                                    </div>
+                                  ) : (
+                                    <span className="tabular-nums">
+                                      {op.tiempo_minutos} min
+                                    </span>
+                                  )}
+                                </TableCell>
+                                <TableCell className="py-1.5 text-right text-xs text-muted-foreground">
+                                  —
+                                </TableCell>
+                                <TableCell className="py-1.5 text-right">
+                                  {puedeEditar ? (
+                                    <div className="flex items-center justify-end gap-1">
+                                      <Input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        className="h-8 w-20 text-right text-xs tabular-nums"
+                                        value={op.coste_hora}
+                                        onChange={(e) =>
+                                          handleUpdateOpRow(op.key, {
+                                            coste_hora: e.target.value,
+                                          })
+                                        }
+                                      />
+                                      <span className="text-xs text-muted-foreground">€/h</span>
+                                    </div>
+                                  ) : (
+                                    <span className="tabular-nums">
+                                      {formatCurrency(costeH)}/h
+                                    </span>
+                                  )}
+                                </TableCell>
+                                <TableCell className="py-1.5 text-right text-sm font-medium tabular-nums">
+                                  {puedeVerCostes ? formatCurrency(opTotal) : "—"}
+                                </TableCell>
+                                {puedeEditar ? (
+                                  <TableCell className="py-1.5 text-right">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7"
+                                      title="Eliminar operación"
+                                      onClick={() => handleRemoveOpRow(op.key)}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-rose-600" />
+                                    </Button>
+                                  </TableCell>
+                                ) : null}
+                              </TableRow>
+                            );
+                          })
+                        )}
+
+                        {puedeVerCostes ? (
+                          <TableRow className="border-t-2 bg-muted/30 font-semibold hover:bg-muted/30">
+                            <TableCell colSpan={4} className="text-xs text-muted-foreground">
+                              Materiales: {formatCurrency(totalMateriales)} · Mano de obra:{" "}
+                              {formatCurrency(totalManoObra)}
+                            </TableCell>
+                            <TableCell className="text-right text-xs uppercase text-muted-foreground">
+                              Total
+                            </TableCell>
+                            <TableCell className="text-right text-sm tabular-nums">
+                              {formatCurrency(totalMateriales + totalManoObra)}
+                            </TableCell>
+                            {puedeEditar ? <TableCell /> : null}
+                          </TableRow>
+                        ) : null}
                       </TableBody>
                     </Table>
-                  )}
-                </CardContent>
-              </Card>
+                  </div>
 
-              {/* Operaciones opcionales */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Operaciones (mano de obra)</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {operaciones.map((op) => (
-                    <div key={op.id} className="flex justify-between rounded-md border p-2.5 text-sm">
-                      <span className="font-medium">{op.nombre}</span>
-                      <span className="tabular-nums text-muted-foreground">
-                        {op.tiempo_minutos} min · {formatCurrency(op.coste_hora)}/h
-                      </span>
-                    </div>
-                  ))}
                   {puedeEditar ? (
-                    <form onSubmit={handleAddOperacion} className="grid gap-2 border-t pt-4 sm:grid-cols-4">
-                      <Input
-                        placeholder="Operación (ej. Programación firmware)"
-                        value={opNombre}
-                        onChange={(e) => setOpNombre(e.target.value)}
-                        required
-                      />
-                      <Input
-                        type="number"
-                        placeholder="Minutos"
-                        className="tabular-nums"
-                        value={opMin}
-                        onChange={(e) => setOpMin(e.target.value)}
-                      />
-                      <Input
-                        type="number"
-                        step="0.01"
-                        placeholder="EUR/hora"
-                        className="tabular-nums"
-                        value={opCosteHora}
-                        onChange={(e) => setOpCosteHora(e.target.value)}
-                      />
-                      <Button type="submit" variant="outline" disabled={isPending}>
-                        <Plus className="mr-1 h-4 w-4" />
-                        Añadir operación
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={handleAddCompRow}
+                        disabled={isPending}
+                      >
+                        <Plus className="mr-1 h-3.5 w-3.5" />
+                        Añadir fila
                       </Button>
-                    </form>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleGuardarEscandallo}
+                        disabled={isPending}
+                      >
+                        <Save className="mr-1.5 h-4 w-4" />
+                        {isPending ? "Guardando..." : "Guardar escandallo"}
+                      </Button>
+                    </div>
                   ) : null}
                 </CardContent>
               </Card>
@@ -725,6 +1238,42 @@ export function ArticuloDetalleView({
           </Card>
         </TabsContent>
       </Tabs>
+
+      <Dialog
+        open={confirmDeleteVersion}
+        onOpenChange={(o) => !o && setConfirmDeleteVersion(false)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Eliminar versión de escandallo</DialogTitle>
+            <DialogDescription>
+              ¿Seguro que quieres eliminar definitivamente la{" "}
+              <span className="font-medium text-foreground">
+                Versión V{escandalloActivo?.version}
+              </span>{" "}
+              del escandallo junto con sus líneas y operaciones? Esta acción no se puede deshacer.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmDeleteVersion(false)}
+              disabled={isPending}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleEliminarVersion}
+              disabled={isPending}
+            >
+              {isPending ? "Eliminando..." : "Eliminar versión"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

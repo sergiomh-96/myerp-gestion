@@ -34,8 +34,33 @@ export async function listarClientes(
   const { data, count, error } = await query;
   if (error) throw new Error(error.message);
 
+  const itemsRaw = data ?? [];
+  const clientIds = itemsRaw.map((c) => c.id);
+  const docsCountByCliente = new Map<string, number>();
+
+  if (clientIds.length > 0) {
+    const { data: docs } = await supabase
+      .from("documentos_venta")
+      .select("cliente_id")
+      .eq("organizacion_id", ctx.organizacion.id)
+      .in("cliente_id", clientIds)
+      .is("eliminado_en", null);
+
+    for (const d of docs ?? []) {
+      if (d.cliente_id) {
+        docsCountByCliente.set(
+          d.cliente_id,
+          (docsCountByCliente.get(d.cliente_id) ?? 0) + 1,
+        );
+      }
+    }
+  }
+
   return {
-    items: data ?? [],
+    items: itemsRaw.map((c) => ({
+      ...c,
+      documentosCount: docsCountByCliente.get(c.id) ?? 0,
+    })),
     total: count ?? 0,
     page,
     pageSize,

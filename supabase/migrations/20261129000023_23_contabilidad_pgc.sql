@@ -11,8 +11,8 @@ create type public.naturaleza_cuenta_pgc as enum (
 );
 
 create table public.cuentas_contables (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
   codigo          text not null,
   nombre          text not null,
   naturaleza      public.naturaleza_cuenta_pgc not null,
@@ -38,14 +38,14 @@ create policy cuentas_pgc_delete on public.cuentas_contables
   for delete to authenticated using (public.fn_tiene_permiso(organizacion_id, 'finanzas', 'borrar'));
 
 create table public.asientos (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  emisor_id       uuid not null references public.emisores(id),
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  emisor_id       text not null references public.emisores(id),
   numero_asiento  integer not null,
   fecha           date not null,
   concepto        text not null,
   origen_tipo     text,
-  origen_id       uuid,
+  origen_id       text,
   creado_en       timestamptz not null default now(),
   creado_por      uuid references auth.users(id) default auth.uid()
 );
@@ -69,10 +69,10 @@ create policy asientos_delete on public.asientos
   for delete to authenticated using (false);
 
 create table public.apuntes (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  asiento_id      uuid not null references public.asientos(id) on delete cascade,
-  cuenta_id       uuid not null references public.cuentas_contables(id),
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  asiento_id      text not null references public.asientos(id) on delete cascade,
+  cuenta_id       text not null references public.cuentas_contables(id),
   descripcion     text,
   debe            numeric(14,2) not null default 0 check (debe >= 0),
   haber           numeric(14,2) not null default 0 check (haber >= 0),
@@ -101,7 +101,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_asiento_id uuid;
+  v_asiento_id text;
   v_debe       numeric(14,2);
   v_haber      numeric(14,2);
 begin
@@ -125,7 +125,7 @@ create constraint trigger trg_apuntes_partida_doble
   for each row execute function privado.trg_validar_partida_doble();
 
 -- Sembrar plan básico PGC español
-create or replace function public.fn_sembrar_pgc(p_organizacion_id uuid)
+create or replace function public.fn_sembrar_pgc(p_organizacion_id text)
 returns void
 language plpgsql
 security definer
@@ -151,20 +151,20 @@ end;
 $$;
 
 -- Contabilizar una factura emitida (430 + 473 / 700 + 477)
-create or replace function public.fn_contabilizar_factura_venta(p_documento_id uuid)
-returns uuid
+create or replace function public.fn_contabilizar_factura_venta(p_documento_id text)
+returns text
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
   v_doc        public.documentos_venta%rowtype;
-  v_asiento_id uuid;
+  v_asiento_id text;
   v_num        integer;
-  v_c430       uuid;
-  v_c700       uuid;
-  v_c477       uuid;
-  v_c473       uuid;
+  v_c430       text;
+  v_c700       text;
+  v_c477       text;
+  v_c473       text;
   v_iva_total  numeric(14,2);
 begin
   select * into v_doc from public.documentos_venta where id = p_documento_id;
@@ -232,8 +232,8 @@ $$;
 
 -- Contabilizar en lote las facturas emitidas pendientes del emisor
 create or replace function public.fn_generar_asientos_retroactivos(
-  p_organizacion_id uuid,
-  p_emisor_id       uuid
+  p_organizacion_id text,
+  p_emisor_id       text
 )
 returns integer
 language plpgsql

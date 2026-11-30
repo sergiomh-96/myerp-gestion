@@ -6,12 +6,12 @@ select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111
 
 do $$
 declare
-  v_org    uuid;
-  v_emisor uuid;
-  v_alm    uuid;
-  v_prov   uuid;
-  v_art    uuid;
-  v_ped    uuid;
+  v_org    text;
+  v_emisor text;
+  v_alm    text;
+  v_prov   text;
+  v_art    text;
+  v_ped    text;
 begin
   select id into v_org from public.organizaciones limit 1;
   select id into v_emisor from public.emisores limit 1;

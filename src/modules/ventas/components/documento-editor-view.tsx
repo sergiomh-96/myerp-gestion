@@ -10,14 +10,22 @@ import {
   FileDown,
   Lock,
   Plus,
+  Save,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Tables } from "@/types/database.types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -34,12 +42,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { StatusBadge } from "@/components/layout/status-badge";
+import { getClausulaPorTipo, getPieLegalEfectivo } from "@/lib/constants/legal-texts";
 import { formatCurrency } from "@/lib/math/money";
 import {
-  anadirLineaDocumento,
   convertirDocumento,
-  eliminarLineaDocumento,
+  eliminarDocumentoVenta,
   emitirFactura,
+  guardarLineasDocumento,
 } from "@/modules/ventas/actions/ventas";
 
 interface DocumentoEditorViewProps {
@@ -49,8 +58,53 @@ interface DocumentoEditorViewProps {
   registroFacturacion: Tables<"registros_facturacion"> | null;
   cliente: { id: string; nombre: string; nif: string | null; email: string | null } | null;
   emisor: Tables<"emisores"> | null;
+  emisorLogoUrl?: string | null;
   articulos: { id: string; referencia: string; nombre: string; precio_venta: number; unidad: string }[];
   puedeEmitir: boolean;
+  puedeBorrar: boolean;
+}
+
+interface EditableDocRow {
+  key: string;
+  id?: string;
+  articulo_id: string;
+  descripcion: string;
+  cantidad: string;
+  unidad: string;
+  precio_unitario: string;
+  descuento_pct: string;
+  iva_pct: string;
+}
+
+const MIN_DOC_ROWS = 10;
+
+function buildInitialDocRows(
+  lineas: Tables<"documento_lineas">[],
+): EditableDocRow[] {
+  const rows: EditableDocRow[] = lineas.map((l, idx) => ({
+    key: `line-${l.id}-${idx}`,
+    id: l.id,
+    articulo_id: l.articulo_id ?? "",
+    descripcion: l.descripcion,
+    cantidad: String(l.cantidad),
+    unidad: l.unidad || "ud",
+    precio_unitario: String(l.precio_unitario),
+    descuento_pct: String(l.descuento_pct),
+    iva_pct: String(l.iva_pct),
+  }));
+  while (rows.length < MIN_DOC_ROWS) {
+    rows.push({
+      key: `empty-${rows.length}`,
+      articulo_id: "",
+      descripcion: "",
+      cantidad: "1",
+      unidad: "ud",
+      precio_unitario: "0",
+      descuento_pct: "0",
+      iva_pct: "21",
+    });
+  }
+  return rows;
 }
 
 export function DocumentoEditorView({
@@ -60,11 +114,14 @@ export function DocumentoEditorView({
   registroFacturacion,
   cliente,
   emisor,
+  emisorLogoUrl,
   articulos,
   puedeEmitir,
+  puedeBorrar,
 }: DocumentoEditorViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = React.useTransition();
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
 
   const esFactura =
     documento.tipo === "factura" ||
@@ -72,66 +129,115 @@ export function DocumentoEditorView({
     documento.tipo === "simplificada";
   const inmutable = esFactura && (documento.estado === "emitida" || documento.estado === "anulada");
 
-  const [articuloId, setArticuloId] = React.useState("");
-  const [descripcion, setDescripcion] = React.useState("");
-  const [cantidad, setCantidad] = React.useState("1");
-  const [precio, setPrecio] = React.useState("0");
-  const [descuento, setDescuento] = React.useState("0");
-  const [ivaPct, setIvaPct] = React.useState("21");
-  const [recargoPct, setRecargoPct] = React.useState(
-    documento.regimen_fiscal === "recargo_equivalencia" ? "5.2" : "0",
+  const artMap = new Map(articulos.map((a) => [a.id, a]));
+  const docSyncKey = `${documento.id}:${lineas.map((l) => `${l.id}-${l.cantidad}-${l.precio_unitario}-${l.descuento_pct}-${l.iva_pct}`).join(",")}`;
+  const [prevDocSyncKey, setPrevDocSyncKey] = React.useState(docSyncKey);
+  const [rows, setRows] = React.useState<EditableDocRow[]>(() =>
+    buildInitialDocRows(lineas),
   );
+  const rowSeqRef = React.useRef(100);
 
-  function handleSelectArticulo(id: string | null) {
-    if (!id || id === "custom") {
-      setArticuloId("");
-      return;
-    }
-    setArticuloId(id);
-    const art = articulos.find((a) => a.id === id);
-    if (art) {
-      setDescripcion(`${art.referencia} — ${art.nombre}`);
-      setPrecio(String(art.precio_venta));
-    }
+  if (docSyncKey !== prevDocSyncKey) {
+    setPrevDocSyncKey(docSyncKey);
+    setRows(buildInitialDocRows(lineas));
   }
 
-  function handleAddLinea(e: React.FormEvent) {
-    e.preventDefault();
-    startTransition(async () => {
-      const res = await anadirLineaDocumento({
-        documento_id: documento.id,
-        articulo_id: articuloId || null,
-        descripcion,
-        cantidad: Number(cantidad),
+  function handleSelectArticuloRow(key: string, id: string | null) {
+    if (!id || id === "none") {
+      setRows((prev) =>
+        prev.map((r) => (r.key === key ? { ...r, articulo_id: "" } : r)),
+      );
+      return;
+    }
+    const art = artMap.get(id);
+    setRows((prev) =>
+      prev.map((r) =>
+        r.key === key
+          ? {
+              ...r,
+              articulo_id: id,
+              descripcion: art ? art.nombre : r.descripcion,
+              precio_unitario: art ? String(art.precio_venta) : r.precio_unitario,
+              unidad: art ? art.unidad : r.unidad,
+            }
+          : r,
+      ),
+    );
+  }
+
+  function handleUpdateRow(key: string, patch: Partial<EditableDocRow>) {
+    setRows((prev) =>
+      prev.map((r) => (r.key === key ? { ...r, ...patch } : r)),
+    );
+  }
+
+  function handleAddRow() {
+    rowSeqRef.current += 1;
+    setRows((prev) => [
+      ...prev,
+      {
+        key: `extra-${rowSeqRef.current}`,
+        articulo_id: "",
+        descripcion: "",
+        cantidad: "1",
         unidad: "ud",
-        precio_unitario: Number(precio),
-        descuento_pct: Number(descuento || 0),
-        iva_pct: Number(ivaPct || 0),
-        recargo_pct:
-          documento.regimen_fiscal === "recargo_equivalencia"
-            ? Number(recargoPct || 0)
-            : 0,
-        es_opcional: false,
-      });
-      if (!res.success) toast.error(res.error);
-      else {
-        toast.success("Línea añadida y totales recalculados");
-        setDescripcion("");
-        setCantidad("1");
-        setPrecio("0");
-        setDescuento("0");
+        precio_unitario: "0",
+        descuento_pct: "0",
+        iva_pct: "21",
+      },
+    ]);
+  }
+
+  function handleClearOrRemoveRow(key: string) {
+    setRows((prev) => {
+      if (prev.length > MIN_DOC_ROWS) {
+        return prev.filter((r) => r.key !== key);
       }
+      return prev.map((r) =>
+        r.key === key
+          ? {
+              key: r.key,
+              articulo_id: "",
+              descripcion: "",
+              cantidad: "1",
+              unidad: "ud",
+              precio_unitario: "0",
+              descuento_pct: "0",
+              iva_pct: "21",
+            }
+          : r,
+      );
     });
   }
 
-  function handleDeleteLinea(lineaId: string) {
+  function handleGuardarLineas() {
+    const recargoDefault =
+      documento.regimen_fiscal === "recargo_equivalencia" ? 5.2 : 0;
+    const lineasValidas = rows
+      .filter((r) => r.descripcion.trim().length > 0 || Boolean(r.articulo_id))
+      .map((r, idx) => {
+        const art = r.articulo_id ? artMap.get(r.articulo_id) : undefined;
+        return {
+          id: r.id,
+          articulo_id: r.articulo_id || null,
+          descripcion: r.descripcion.trim() || art?.nombre || "Artículo",
+          cantidad: Number(r.cantidad || 1),
+          unidad: r.unidad || art?.unidad || "ud",
+          precio_unitario: Number(r.precio_unitario || 0),
+          descuento_pct: Number(r.descuento_pct || 0),
+          iva_pct: Number(r.iva_pct || 0),
+          recargo_pct: recargoDefault,
+          orden: idx,
+        };
+      });
+
     startTransition(async () => {
-      const res = await eliminarLineaDocumento({
-        linea_id: lineaId,
+      const res = await guardarLineasDocumento({
         documento_id: documento.id,
+        lineas: lineasValidas,
       });
       if (!res.success) toast.error(res.error);
-      else toast.success("Línea eliminada");
+      else toast.success("Líneas guardadas y totales recalculados");
     });
   }
 
@@ -153,6 +259,18 @@ export function DocumentoEditorView({
       else {
         toast.success(`Convertido a ${tipoDestino}`);
         router.push(`/ventas/${res.data.nuevoDocumentoId}`);
+      }
+    });
+  }
+
+  function handleDeleteDoc() {
+    startTransition(async () => {
+      const res = await eliminarDocumentoVenta({ documento_id: documento.id });
+      if (!res.success) toast.error(res.error);
+      else {
+        toast.success("Documento eliminado");
+        setConfirmDelete(false);
+        router.push("/ventas");
       }
     });
   }
@@ -183,6 +301,19 @@ export function DocumentoEditorView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {puedeBorrar && !esFactura ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-rose-600 hover:text-rose-700"
+              disabled={isPending}
+              onClick={() => setConfirmDelete(true)}
+            >
+              <Trash2 className="mr-1.5 h-4 w-4" />
+              Eliminar
+            </Button>
+          ) : null}
+
           <Button
             variant="outline"
             size="sm"
@@ -264,15 +395,25 @@ export function DocumentoEditorView({
       </div>
 
       {/* Layout Holded: izquierda contenido y líneas, derecha resumen fiscal */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+      <div className="grid gap-6 lg:grid-cols-4">
+        <div className="space-y-6 lg:col-span-3">
           <Card>
             <CardHeader className="pb-3">
-              <div className="flex flex-wrap justify-between gap-4 text-sm">
-                <div>
-                  <p className="text-xs text-muted-foreground">Emisor</p>
-                  <p className="font-medium">{emisor?.nombre_fiscal ?? "—"}</p>
-                  <p className="font-mono text-xs text-muted-foreground">{emisor?.nif}</p>
+              <div className="flex flex-wrap items-center justify-between gap-4 text-sm">
+                <div className="flex items-center gap-3">
+                  {emisorLogoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={emisorLogoUrl}
+                      alt={emisor?.nombre_fiscal ?? "Logo emisor"}
+                      className="h-10 max-w-[120px] rounded border bg-background object-contain p-1"
+                    />
+                  ) : null}
+                  <div>
+                    <p className="text-xs text-muted-foreground">Emisor</p>
+                    <p className="font-medium">{emisor?.nombre_fiscal ?? "—"}</p>
+                    <p className="font-mono text-xs text-muted-foreground">{emisor?.nif}</p>
+                  </div>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Cliente</p>
@@ -290,160 +431,312 @@ export function DocumentoEditorView({
           </Card>
 
           <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Líneas del documento</CardTitle>
-              {inmutable ? (
-                <CardDescription className="flex items-center gap-1.5 text-amber-700">
-                  <Lock className="h-3.5 w-3.5" />
-                  Factura emitida e inmutable según normativa fiscal. Para rectificar, crea una factura rectificativa.
-                </CardDescription>
+            <CardHeader className="flex flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-base">Líneas del documento</CardTitle>
+                {inmutable ? (
+                  <CardDescription className="flex items-center gap-1.5 text-amber-700">
+                    <Lock className="h-3.5 w-3.5" />
+                    Factura emitida e inmutable según normativa fiscal. Para rectificar, crea una factura rectificativa.
+                  </CardDescription>
+                ) : null}
+              </div>
+              {!inmutable ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleAddRow}
+                    disabled={isPending}
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    Añadir fila
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleGuardarLineas}
+                    disabled={isPending}
+                  >
+                    <Save className="mr-1.5 h-3.5 w-3.5" />
+                    {isPending ? "Guardando..." : "Guardar líneas"}
+                  </Button>
+                </div>
               ) : null}
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto rounded-md border">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Descripción</TableHead>
-                      <TableHead className="text-right">Cant.</TableHead>
-                      <TableHead className="text-right">Precio</TableHead>
-                      <TableHead className="text-right">Dto.</TableHead>
-                      <TableHead className="text-right">IVA</TableHead>
-                      <TableHead className="text-right">Base</TableHead>
-                      {!inmutable ? <TableHead /> : null}
+                      <TableHead className="w-44">Referencia</TableHead>
+                      <TableHead className="min-w-44">Descripción</TableHead>
+                      <TableHead className="w-24 text-right">Cantidad</TableHead>
+                      <TableHead className="w-28 text-right">Precio</TableHead>
+                      <TableHead className="w-24 text-right">Descuento</TableHead>
+                      <TableHead className="w-20 text-right">IVA</TableHead>
+                      <TableHead className="w-28 text-right">Base</TableHead>
+                      {!inmutable ? <TableHead className="w-10" /> : null}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {lineas.map((l) => (
-                      <TableRow key={l.id}>
-                        <TableCell className="font-medium">{l.descripcion}</TableCell>
-                        <TableCell className="text-right tabular-nums">{l.cantidad}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {formatCurrency(l.precio_unitario)}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {l.descuento_pct}%
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {l.iva_pct}%
-                        </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">
-                          {formatCurrency(l.base_linea)}
-                        </TableCell>
-                        {!inmutable ? (
-                          <TableCell className="text-right">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleDeleteLinea(l.id)}
-                              disabled={isPending}
-                            >
-                              <Trash2 className="h-4 w-4 text-rose-600" />
-                            </Button>
-                          </TableCell>
-                        ) : null}
-                      </TableRow>
-                    ))}
+                    {inmutable
+                      ? lineas.map((l) => {
+                          const art = l.articulo_id ? artMap.get(l.articulo_id) : undefined;
+                          return (
+                            <TableRow key={l.id}>
+                              <TableCell className="font-mono text-xs text-muted-foreground">
+                                {art?.referencia ?? "—"}
+                              </TableCell>
+                              <TableCell className="font-medium">{l.descripcion}</TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {l.cantidad}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {formatCurrency(l.precio_unitario)}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {l.descuento_pct}%
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {l.iva_pct}%
+                              </TableCell>
+                              <TableCell className="text-right font-medium tabular-nums">
+                                {formatCurrency(l.base_linea)}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
+                      : rows.map((row) => {
+                          const art = row.articulo_id
+                            ? artMap.get(row.articulo_id)
+                            : undefined;
+                          const hasContent =
+                            Boolean(row.articulo_id) ||
+                            row.descripcion.trim().length > 0;
+                          const cantNum = Number(row.cantidad || 0);
+                          const precioNum = Number(row.precio_unitario || 0);
+                          const dtoNum = Number(row.descuento_pct || 0);
+                          const baseCalc =
+                            hasContent &&
+                            !Number.isNaN(cantNum) &&
+                            !Number.isNaN(precioNum) &&
+                            !Number.isNaN(dtoNum)
+                              ? cantNum * precioNum * (1 - dtoNum / 100)
+                              : 0;
+
+                          return (
+                            <TableRow key={row.key}>
+                              <TableCell className="py-1.5">
+                                <Select
+                                  value={row.articulo_id || "none"}
+                                  onValueChange={(v) =>
+                                    handleSelectArticuloRow(row.key, v)
+                                  }
+                                >
+                                  <SelectTrigger className="h-8 text-xs">
+                                    <SelectValue placeholder="Sin seleccionar">
+                                      {art ? art.referencia : "Sin seleccionar"}
+                                    </SelectValue>
+                                  </SelectTrigger>
+                                  <SelectContent
+                                    align="start"
+                                    alignItemWithTrigger={false}
+                                    className="w-[calc(var(--anchor-width)*2)] min-w-[26rem]"
+                                  >
+                                    <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3 border-b bg-muted/40 px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                      <span>Referencia</span>
+                                      <span>Descripción</span>
+                                    </div>
+                                    <SelectItem value="none">
+                                      <span className="text-xs text-muted-foreground">
+                                        Sin seleccionar (línea libre)
+                                      </span>
+                                    </SelectItem>
+                                    {articulos.map((a) => (
+                                      <SelectItem key={a.id} value={a.id}>
+                                        <span className="grid w-full min-w-0 grid-cols-[9rem_minmax(0,1fr)] items-center gap-3">
+                                          <span className="truncate font-mono text-xs font-medium">
+                                            {a.referencia}
+                                          </span>
+                                          <span className="truncate text-xs text-muted-foreground">
+                                            {a.nombre}
+                                          </span>
+                                        </span>
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </TableCell>
+                              <TableCell className="py-1.5">
+                                <Input
+                                  className="h-8 text-xs"
+                                  placeholder="Concepto..."
+                                  value={row.descripcion}
+                                  onChange={(e) =>
+                                    handleUpdateRow(row.key, {
+                                      descripcion: e.target.value,
+                                    })
+                                  }
+                                />
+                              </TableCell>
+                              <TableCell className="py-1.5 text-right">
+                                <Input
+                                  type="number"
+                                  step="0.0001"
+                                  min="0"
+                                  disabled={!hasContent}
+                                  className="h-8 text-right text-xs tabular-nums"
+                                  value={hasContent ? row.cantidad : ""}
+                                  placeholder="—"
+                                  onChange={(e) =>
+                                    handleUpdateRow(row.key, {
+                                      cantidad: e.target.value,
+                                    })
+                                  }
+                                />
+                              </TableCell>
+                              <TableCell className="py-1.5 text-right">
+                                <Input
+                                  type="number"
+                                  step="0.0001"
+                                  min="0"
+                                  disabled={!hasContent}
+                                  className="h-8 text-right text-xs tabular-nums"
+                                  value={hasContent ? row.precio_unitario : ""}
+                                  placeholder="—"
+                                  onChange={(e) =>
+                                    handleUpdateRow(row.key, {
+                                      precio_unitario: e.target.value,
+                                    })
+                                  }
+                                />
+                              </TableCell>
+                              <TableCell className="py-1.5 text-right">
+                                <Input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  max="100"
+                                  disabled={!hasContent}
+                                  className="h-8 text-right text-xs tabular-nums"
+                                  value={hasContent ? row.descuento_pct : ""}
+                                  placeholder="—"
+                                  onChange={(e) =>
+                                    handleUpdateRow(row.key, {
+                                      descuento_pct: e.target.value,
+                                    })
+                                  }
+                                />
+                              </TableCell>
+                              <TableCell className="py-1.5 text-right">
+                                <Input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  max="100"
+                                  disabled={!hasContent}
+                                  className="h-8 text-right text-xs tabular-nums"
+                                  value={hasContent ? row.iva_pct : ""}
+                                  placeholder="—"
+                                  onChange={(e) =>
+                                    handleUpdateRow(row.key, {
+                                      iva_pct: e.target.value,
+                                    })
+                                  }
+                                />
+                              </TableCell>
+                              <TableCell className="py-1.5 text-right text-sm font-medium tabular-nums">
+                                {hasContent ? formatCurrency(baseCalc) : "—"}
+                              </TableCell>
+                              <TableCell className="py-1.5 text-right">
+                                {hasContent || rows.length > MIN_DOC_ROWS ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7"
+                                    title={
+                                      rows.length > MIN_DOC_ROWS
+                                        ? "Eliminar fila"
+                                        : "Vaciar fila"
+                                    }
+                                    onClick={() => handleClearOrRemoveRow(row.key)}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-rose-600" />
+                                  </Button>
+                                ) : null}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
                   </TableBody>
                 </Table>
               </div>
 
               {!inmutable ? (
-                <form onSubmit={handleAddLinea} className="space-y-3 border-t pt-4">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="min-w-0 space-y-1">
-                      <Label className="text-xs">Artículo del catálogo (opcional)</Label>
-                      <Select
-                        value={articuloId || "custom"}
-                        onValueChange={handleSelectArticulo}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Línea libre" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="custom">Línea libre</SelectItem>
-                          {articulos.map((a) => (
-                            <SelectItem key={a.id} value={a.id}>
-                              {a.referencia} — {a.nombre}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <Label className="text-xs">Descripción *</Label>
-                      <Input
-                        value={descripcion}
-                        onChange={(e) => setDescripcion(e.target.value)}
-                        placeholder="Concepto..."
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid gap-2 sm:grid-cols-5">
-                    <div className="space-y-1">
-                      <Label className="text-xs">Cant.</Label>
-                      <Input
-                        type="number"
-                        step="0.0001"
-                        className="tabular-nums"
-                        value={cantidad}
-                        onChange={(e) => setCantidad(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Precio</Label>
-                      <Input
-                        type="number"
-                        step="0.0001"
-                        className="tabular-nums"
-                        value={precio}
-                        onChange={(e) => setPrecio(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Dto. %</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        className="tabular-nums"
-                        value={descuento}
-                        onChange={(e) => setDescuento(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">IVA %</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        className="tabular-nums"
-                        value={ivaPct}
-                        onChange={(e) => setIvaPct(e.target.value)}
-                      />
-                    </div>
-                    {documento.regimen_fiscal === "recargo_equivalencia" ? (
-                      <div className="space-y-1">
-                        <Label className="text-xs">RE %</Label>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          className="tabular-nums"
-                          value={recargoPct}
-                          onChange={(e) => setRecargoPct(e.target.value)}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-
-                  <Button size="sm" type="submit" disabled={isPending}>
-                    <Plus className="mr-1 h-4 w-4" />
-                    Añadir línea
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleAddRow}
+                    disabled={isPending}
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    Añadir fila
                   </Button>
-                </form>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleGuardarLineas}
+                    disabled={isPending}
+                  >
+                    <Save className="mr-1.5 h-4 w-4" />
+                    {isPending ? "Guardando..." : "Guardar líneas"}
+                  </Button>
+                </div>
               ) : null}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+              <div>
+                <CardTitle className="text-sm font-medium">
+                  Textos legales aplicados en este documento
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Se incluirán automáticamente en el PDF generado.
+                </CardDescription>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={<Link href="/configuracion/emisores" />}
+              >
+                Editar en Configuración
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs text-muted-foreground">
+              <div className="rounded-md border bg-muted/20 p-3">
+                <p className="mb-1 font-medium capitalize text-foreground">
+                  Cláusula específica ({documento.tipo})
+                </p>
+                <p className="whitespace-pre-line leading-relaxed">
+                  {getClausulaPorTipo(emisor?.clausulas_documentos, documento.tipo)}
+                </p>
+              </div>
+              <div className="rounded-md border bg-muted/20 p-3">
+                <p className="mb-1 font-medium text-foreground">
+                  Pie legal general
+                </p>
+                <p className="whitespace-pre-line leading-relaxed">
+                  {getPieLegalEfectivo(emisor)}
+                </p>
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -529,6 +822,44 @@ export function DocumentoEditorView({
           ) : null}
         </div>
       </div>
+
+      <Dialog
+        open={confirmDelete}
+        onOpenChange={(o) => !o && setConfirmDelete(false)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="capitalize">
+              Eliminar {documento.tipo}
+            </DialogTitle>
+            <DialogDescription>
+              ¿Seguro que quieres eliminar{" "}
+              <span className="font-medium text-foreground capitalize">
+                {documento.tipo} {documento.codigo_formateado ?? "BORRADOR"}
+              </span>
+              ? Esta acción no se puede deshacer.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmDelete(false)}
+              disabled={isPending}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleDeleteDoc}
+              disabled={isPending}
+            >
+              {isPending ? "Eliminando..." : "Eliminar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -32,6 +32,7 @@ export default async function VentasPage({
       pageSize={data.pageSize}
       clientes={data.clientes}
       puedeCrear={hasPermission(ctx, "ventas", "crear")}
+      puedeBorrar={hasPermission(ctx, "ventas", "borrar")}
     />
   );
 }

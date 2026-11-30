@@ -5,14 +5,14 @@
 create type public.tipo_impuesto as enum ('iva', 'recargo', 'irpf');
 
 create table public.impuestos (
-  id                  uuid primary key default gen_random_uuid(),
-  organizacion_id     uuid not null references public.organizaciones(id) on delete cascade,
+  id                  text primary key default public.fn_gen_id6(),
+  organizacion_id     text not null references public.organizaciones(id) on delete cascade,
   tipo                public.tipo_impuesto not null,
   codigo              text not null,
   nombre              text not null,
   porcentaje          numeric(7,4) not null check (porcentaje >= 0 and porcentaje <= 100),
   clave_fiscal        text,
-  recargo_asociado_id uuid references public.impuestos(id),
+  recargo_asociado_id text references public.impuestos(id),
   vigente_desde       date not null default current_date,
   vigente_hasta       date,
   por_defecto         boolean not null default false,

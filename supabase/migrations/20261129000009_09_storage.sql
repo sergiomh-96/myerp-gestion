@@ -14,30 +14,30 @@ create policy storage_org_select on storage.objects
   for select to authenticated
   using (
     bucket_id in ('logos', 'adjuntos', 'documentos')
-    and (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
-    and public.fn_es_miembro(((storage.foldername(name))[1])::uuid)
+    and (storage.foldername(name))[1] ~ '^[A-Za-z0-9]{6}$'
+    and public.fn_es_miembro(((storage.foldername(name))[1]))
   );
 
 create policy storage_org_insert on storage.objects
   for insert to authenticated
   with check (
     bucket_id in ('logos', 'adjuntos', 'documentos')
-    and (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
-    and public.fn_es_miembro(((storage.foldername(name))[1])::uuid)
+    and (storage.foldername(name))[1] ~ '^[A-Za-z0-9]{6}$'
+    and public.fn_es_miembro(((storage.foldername(name))[1]))
   );
 
 create policy storage_org_update on storage.objects
   for update to authenticated
   using (
     bucket_id in ('logos', 'adjuntos', 'documentos')
-    and (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
-    and public.fn_es_miembro(((storage.foldername(name))[1])::uuid)
+    and (storage.foldername(name))[1] ~ '^[A-Za-z0-9]{6}$'
+    and public.fn_es_miembro(((storage.foldername(name))[1]))
   );
 
 create policy storage_org_delete on storage.objects
   for delete to authenticated
   using (
     bucket_id in ('logos', 'adjuntos', 'documentos')
-    and (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
-    and public.fn_tiene_permiso(((storage.foldername(name))[1])::uuid, 'configuracion', 'borrar')
+    and (storage.foldername(name))[1] ~ '^[A-Za-z0-9]{6}$'
+    and public.fn_tiene_permiso(((storage.foldername(name))[1]), 'configuracion', 'borrar')
   );

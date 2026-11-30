@@ -5,7 +5,7 @@
 create type public.estado_miembro as enum ('invitado', 'activo', 'desactivado');
 
 create table public.organizaciones (
-  id              uuid primary key default gen_random_uuid(),
+  id              text primary key default public.fn_gen_id6(),
   nombre          text not null,
   nif             text,
   modulos_activos jsonb not null default '{
@@ -74,10 +74,10 @@ create trigger trg_auth_users_perfil
 
 -- Tabla roles se crea en migración 02; aquí creamos miembros y añadimos FK a rol_id en 02
 create table public.miembros (
-  id                    uuid primary key default gen_random_uuid(),
-  organizacion_id       uuid not null references public.organizaciones(id) on delete cascade,
+  id                    text primary key default public.fn_gen_id6(),
+  organizacion_id       text not null references public.organizaciones(id) on delete cascade,
   usuario_id            uuid not null references auth.users(id) on delete cascade,
-  rol_id                uuid,
+  rol_id                text,
   acceso_todos_emisores boolean not null default false,
   estado                public.estado_miembro not null default 'activo',
   creado_en             timestamptz not null default now(),

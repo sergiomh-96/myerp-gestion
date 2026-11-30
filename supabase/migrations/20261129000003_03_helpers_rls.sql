@@ -2,7 +2,7 @@
 -- 03: Helpers de seguridad RLS y políticas del núcleo
 -- =============================================================================
 
-create or replace function public.fn_es_miembro(p_org uuid)
+create or replace function public.fn_es_miembro(p_org text)
 returns boolean
 language sql
 stable
@@ -19,7 +19,7 @@ as $$
   );
 $$;
 
-create or replace function public.fn_tiene_permiso(p_org uuid, p_modulo text, p_accion text)
+create or replace function public.fn_tiene_permiso(p_org text, p_modulo text, p_accion text)
 returns boolean
 language sql
 stable

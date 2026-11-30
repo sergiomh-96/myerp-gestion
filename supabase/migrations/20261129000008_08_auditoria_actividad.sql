@@ -3,10 +3,10 @@
 -- =============================================================================
 
 create table public.auditoria (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text references public.organizaciones(id) on delete cascade,
   tabla           text not null,
-  registro_id     uuid,
+  registro_id     text,
   accion          text not null check (accion in ('INSERT', 'UPDATE', 'DELETE')),
   datos_antes     jsonb,
   datos_despues   jsonb,
@@ -42,24 +42,24 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_org_id uuid;
-  v_reg_id uuid;
+  v_org_id text;
+  v_reg_id text;
   v_antes  jsonb;
   v_desp   jsonb;
 begin
   if tg_op = 'INSERT' then
     v_desp := to_jsonb(new);
-    v_org_id := nullif(v_desp ->> 'organizacion_id', '')::uuid;
-    v_reg_id := nullif(v_desp ->> 'id', '')::uuid;
+    v_org_id := nullif(v_desp ->> 'organizacion_id', '');
+    v_reg_id := nullif(v_desp ->> 'id', '');
   elsif tg_op = 'UPDATE' then
     v_antes := to_jsonb(old);
     v_desp := to_jsonb(new);
-    v_org_id := coalesce(nullif(v_desp ->> 'organizacion_id', '')::uuid, nullif(v_antes ->> 'organizacion_id', '')::uuid);
-    v_reg_id := nullif(v_desp ->> 'id', '')::uuid;
+    v_org_id := coalesce(nullif(v_desp ->> 'organizacion_id', ''), nullif(v_antes ->> 'organizacion_id', ''));
+    v_reg_id := nullif(v_desp ->> 'id', '');
   elsif tg_op = 'DELETE' then
     v_antes := to_jsonb(old);
-    v_org_id := nullif(v_antes ->> 'organizacion_id', '')::uuid;
-    v_reg_id := nullif(v_antes ->> 'id', '')::uuid;
+    v_org_id := nullif(v_antes ->> 'organizacion_id', '');
+    v_reg_id := nullif(v_antes ->> 'id', '');
   end if;
 
   insert into public.auditoria (organizacion_id, tabla, registro_id, accion, datos_antes, datos_despues, usuario_id)
@@ -91,10 +91,10 @@ create trigger trg_miembros_auditoria
 
 -- Actividad, notas y adjuntos polimórficos por entidad
 create table public.actividad (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
   entidad_tipo    text not null,
-  entidad_id      uuid not null,
+  entidad_id      text not null,
   tipo_evento     text not null,
   descripcion     text not null,
   metadata        jsonb not null default '{}'::jsonb,
@@ -123,10 +123,10 @@ create policy actividad_delete on public.actividad
   using (false);
 
 create table public.notas (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
   entidad_tipo    text not null,
-  entidad_id      uuid not null,
+  entidad_id      text not null,
   contenido       text not null,
   creado_en       timestamptz not null default now(),
   actualizado_en  timestamptz not null default now(),
@@ -160,10 +160,10 @@ create policy notas_delete on public.notas
   using (public.fn_es_miembro(organizacion_id) and (creado_por = (select auth.uid()) or public.fn_tiene_permiso(organizacion_id, 'configuracion', 'borrar')));
 
 create table public.adjuntos (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
   entidad_tipo    text not null,
-  entidad_id      uuid not null,
+  entidad_id      text not null,
   nombre_archivo  text not null,
   storage_path    text not null,
   mime_type       text,
@@ -204,22 +204,22 @@ create or replace function public.fn_crear_organizacion(
   p_nif    text default null,
   p_owner  uuid default null
 )
-returns uuid
+returns text
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
   v_user_id   uuid;
-  v_org_id    uuid;
-  v_rol_admin uuid;
-  v_rol_com   uuid;
-  v_rol_adm   uuid;
-  v_rol_prod  uuid;
-  v_re_52     uuid;
-  v_re_14     uuid;
-  v_re_05     uuid;
-  v_re_0      uuid;
+  v_org_id    text;
+  v_rol_admin text;
+  v_rol_com   text;
+  v_rol_adm   text;
+  v_rol_prod  text;
+  v_re_52     text;
+  v_re_14     text;
+  v_re_05     text;
+  v_re_0      text;
 begin
   v_user_id := coalesce(p_owner, auth.uid());
   if v_user_id is null then

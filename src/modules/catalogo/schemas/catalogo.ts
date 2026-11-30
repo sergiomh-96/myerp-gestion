@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const articuloSchema = z.object({
-  id: z.string().uuid().optional(),
+  id: z.string().trim().min(1, "ID obligatorio").optional(),
   referencia: z
     .string()
     .trim()
@@ -10,11 +10,11 @@ export const articuloSchema = z.object({
   nombre: z.string().trim().min(2, "El nombre es obligatorio"),
   descripcion: z.string().trim().optional().nullable(),
   tipo: z.enum(["compraventa", "ensamblado", "componente", "servicio"]).default("compraventa"),
-  categoria_id: z.string().uuid().optional().nullable().or(z.literal("")),
+  categoria_id: z.string().trim().min(1, "ID obligatorio").optional().nullable().or(z.literal("")),
   unidad: z.string().trim().min(1).default("ud"),
   precio_venta: z.coerce.number().min(0, "El precio no puede ser negativo").default(0),
   coste_compra: z.coerce.number().min(0).optional(),
-  iva_id: z.string().uuid().optional().nullable().or(z.literal("")),
+  iva_id: z.string().trim().min(1, "ID obligatorio").optional().nullable().or(z.literal("")),
   controla_stock: z.boolean().default(true),
   traza: z.enum(["ninguna", "lote", "serie"]).default("ninguna"),
   stock_minimo: z.coerce.number().min(0).default(0),
@@ -22,7 +22,7 @@ export const articuloSchema = z.object({
 });
 
 export const varianteSchema = z.object({
-  articulo_id: z.string().uuid(),
+  articulo_id: z.string().trim().min(1, "ID obligatorio"),
   sku: z
     .string()
     .trim()
@@ -35,24 +35,24 @@ export const varianteSchema = z.object({
 });
 
 export const costeArticuloSchema = z.object({
-  articulo_id: z.string().uuid(),
-  variante_id: z.string().uuid().optional().nullable(),
+  articulo_id: z.string().trim().min(1, "ID obligatorio"),
+  variante_id: z.string().trim().min(1, "ID obligatorio").optional().nullable(),
   coste_compra: z.coerce.number().min(0),
 });
 
 export const escandalloSchema = z.object({
-  articulo_id: z.string().uuid(),
-  variante_id: z.string().uuid().optional().nullable().or(z.literal("")),
+  articulo_id: z.string().trim().min(1, "ID obligatorio"),
+  variante_id: z.string().trim().min(1, "ID obligatorio").optional().nullable().or(z.literal("")),
   cantidad_base: z.coerce.number().positive().default(1),
   coste_indirecto: z.coerce.number().min(0).default(0),
   notas: z.string().trim().optional().nullable(),
 });
 
 export const escandalloLineaSchema = z.object({
-  escandallo_id: z.string().uuid(),
-  articulo_padre_id: z.string().uuid(),
-  componente_articulo_id: z.string().uuid("Selecciona un componente"),
-  componente_variante_id: z.string().uuid().optional().nullable().or(z.literal("")),
+  escandallo_id: z.string().trim().min(1, "ID obligatorio"),
+  articulo_padre_id: z.string().trim().min(1, "ID obligatorio"),
+  componente_articulo_id: z.string().trim().min(1, "Selecciona un componente"),
+  componente_variante_id: z.string().trim().min(1, "ID obligatorio").optional().nullable().or(z.literal("")),
   cantidad: z.coerce.number().positive("La cantidad debe ser mayor que 0"),
   unidad: z.string().trim().min(1).default("ud"),
   merma_pct: z.coerce.number().min(0).max(99.99).default(0),
@@ -60,8 +60,8 @@ export const escandalloLineaSchema = z.object({
 });
 
 export const escandalloOperacionSchema = z.object({
-  escandallo_id: z.string().uuid(),
-  articulo_padre_id: z.string().uuid(),
+  escandallo_id: z.string().trim().min(1, "ID obligatorio"),
+  articulo_padre_id: z.string().trim().min(1, "ID obligatorio"),
   nombre: z.string().trim().min(2, "Nombre de operación obligatorio"),
   tiempo_minutos: z.coerce.number().min(0),
   coste_hora: z.coerce.number().min(0),

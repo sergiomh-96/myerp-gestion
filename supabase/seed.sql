@@ -9,12 +9,12 @@ do $$
 declare
   v_admin_id     uuid := '11111111-1111-4111-8111-111111111111';
   v_com_id       uuid := '22222222-2222-4222-8222-222222222222';
-  v_org_id       uuid;
-  v_rol_com_id   uuid;
-  v_miembro_com  uuid;
-  v_emisor_1_id  uuid;
-  v_emisor_2_id  uuid;
-  v_irpf_15_id   uuid;
+  v_org_id       text;
+  v_rol_com_id   text;
+  v_miembro_com  text;
+  v_emisor_1_id  text;
+  v_emisor_2_id  text;
+  v_irpf_15_id   text;
 begin
   -- 1. Crear usuarios en auth.users + auth.identities
   insert into auth.users (

@@ -14,8 +14,8 @@ create type public.regimen_fiscal_cliente as enum (
 );
 
 create table public.clientes (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
   codigo          text,
   nombre          text not null,
   nombre_comercial text,
@@ -77,9 +77,9 @@ create policy clientes_delete on public.clientes
 
 -- Contactos de cliente
 create table public.clientes_contactos (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  cliente_id      uuid not null references public.clientes(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  cliente_id      text not null references public.clientes(id) on delete cascade,
   nombre          text not null,
   cargo           text,
   email           text,
@@ -119,9 +119,9 @@ create policy clientes_contactos_delete on public.clientes_contactos
 
 -- Direcciones de cliente (facturación y entrega, preparado para extranjero)
 create table public.clientes_direcciones (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  cliente_id      uuid not null references public.clientes(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  cliente_id      text not null references public.clientes(id) on delete cascade,
   tipo            public.tipo_direccion not null default 'ambas',
   etiqueta        text,
   direccion       text not null,
@@ -164,16 +164,16 @@ create policy clientes_direcciones_delete on public.clientes_direcciones
 
 -- Condiciones comerciales y fiscales del cliente (1:1 con cliente)
 create table public.clientes_condiciones (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  cliente_id      uuid not null unique references public.clientes(id) on delete cascade,
-  forma_pago_id   uuid references public.formas_pago(id),
-  plazo_pago_id   uuid references public.plazos_pago(id),
-  tarifa_id       uuid, -- FK a tarifas añadida en migración 11
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  cliente_id      text not null unique references public.clientes(id) on delete cascade,
+  forma_pago_id   text references public.formas_pago(id),
+  plazo_pago_id   text references public.plazos_pago(id),
+  tarifa_id       text, -- FK a tarifas añadida en migración 11
   descuento_pct   numeric(7,4) not null default 0 check (descuento_pct >= 0 and descuento_pct <= 100),
   regimen_fiscal  public.regimen_fiscal_cliente not null default 'iva_general',
   aplica_irpf     boolean not null default false,
-  irpf_id         uuid references public.impuestos(id),
+  irpf_id         text references public.impuestos(id),
   iban            text,
   mandato_sepa    text,
   creado_en       timestamptz not null default now(),

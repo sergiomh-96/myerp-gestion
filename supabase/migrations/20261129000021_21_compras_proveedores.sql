@@ -11,11 +11,11 @@ create type public.estado_pedido_compra as enum (
 );
 
 create table public.pedidos_compra (
-  id                 uuid primary key default gen_random_uuid(),
-  organizacion_id    uuid not null references public.organizaciones(id) on delete cascade,
-  emisor_id          uuid not null references public.emisores(id),
-  proveedor_id       uuid not null references public.proveedores(id),
-  almacen_destino_id uuid not null references public.almacenes(id),
+  id                 text primary key default public.fn_gen_id6(),
+  organizacion_id    text not null references public.organizaciones(id) on delete cascade,
+  emisor_id          text not null references public.emisores(id),
+  proveedor_id       text not null references public.proveedores(id),
+  almacen_destino_id text not null references public.almacenes(id),
   codigo             text not null,
   estado             public.estado_pedido_compra not null default 'borrador',
   fecha_pedido       date not null default current_date,
@@ -54,10 +54,10 @@ create policy ped_compra_delete on public.pedidos_compra
   using (public.fn_tiene_permiso(organizacion_id, 'compras', 'borrar') and public.fn_puede_emisor(emisor_id));
 
 create table public.pedidos_compra_lineas (
-  id                uuid primary key default gen_random_uuid(),
-  organizacion_id   uuid not null references public.organizaciones(id) on delete cascade,
-  pedido_compra_id  uuid not null references public.pedidos_compra(id) on delete cascade,
-  articulo_id       uuid not null references public.articulos(id),
+  id                text primary key default public.fn_gen_id6(),
+  organizacion_id   text not null references public.organizaciones(id) on delete cascade,
+  pedido_compra_id  text not null references public.pedidos_compra(id) on delete cascade,
+  articulo_id       text not null references public.articulos(id),
   descripcion       text not null,
   cantidad_pedida   numeric(14,4) not null check (cantidad_pedida > 0),
   cantidad_recibida numeric(14,4) not null default 0 check (cantidad_recibida >= 0),
@@ -86,7 +86,7 @@ create policy ped_compra_lin_delete on public.pedidos_compra_lineas
 
 -- Recepción atómica de pedido de compra: entra al almacén con lote y actualiza costes
 create or replace function public.fn_recibir_pedido_compra(
-  p_pedido_id   uuid,
+  p_pedido_id   text,
   p_codigo_lote text default null
 )
 returns public.pedidos_compra
@@ -98,7 +98,7 @@ declare
   v_ped      public.pedidos_compra%rowtype;
   v_lin      record;
   v_pend     numeric(14,4);
-  v_lote_id  uuid;
+  v_lote_id  text;
 begin
   select * into v_ped from public.pedidos_compra where id = p_pedido_id for update;
   if not found then
@@ -141,7 +141,7 @@ begin
 
       insert into public.articulos_costes (organizacion_id, articulo_id, coste_compra, creado_por)
       values (v_ped.organizacion_id, v_lin.articulo_id, v_lin.coste_unitario, auth.uid())
-      on conflict (articulo_id, coalesce(variante_id, '00000000-0000-0000-0000-000000000000'::uuid))
+      on conflict (articulo_id, coalesce(variante_id, ''))
       where eliminado_en is null
       do update set coste_compra = excluded.coste_compra, actualizado_en = now();
 
@@ -161,9 +161,9 @@ end;
 $$;
 
 -- Reposición sugerida: stock mínimo + necesidades de OF pendientes - disponible - en tránsito
-create or replace function public.fn_reposicion_sugerida(p_organizacion_id uuid)
+create or replace function public.fn_reposicion_sugerida(p_organizacion_id text)
 returns table (
-  articulo_id          uuid,
+  articulo_id          text,
   referencia           text,
   nombre               text,
   stock_disponible     numeric(14,4),

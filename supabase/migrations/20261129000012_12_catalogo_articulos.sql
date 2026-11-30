@@ -12,16 +12,16 @@ create type public.tipo_articulo as enum (
 create type public.tipo_traza as enum ('ninguna', 'lote', 'serie');
 
 create table public.articulos (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
   referencia      text not null,
   nombre          text not null,
   descripcion     text,
   tipo            public.tipo_articulo not null default 'compraventa',
-  categoria_id    uuid references public.categorias(id) on delete set null,
+  categoria_id    text references public.categorias(id) on delete set null,
   unidad          text not null default 'ud',
   precio_venta    numeric(14,4) not null default 0 check (precio_venta >= 0),
-  iva_id          uuid references public.impuestos(id),
+  iva_id          text references public.impuestos(id),
   controla_stock  boolean not null default true,
   traza           public.tipo_traza not null default 'ninguna',
   stock_minimo    numeric(14,4) not null default 0,
@@ -66,9 +66,9 @@ create policy articulos_delete on public.articulos
 
 -- Variantes de artículo (color, voltaje, firmware...)
 create table public.articulos_variantes (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  articulo_id     uuid not null references public.articulos(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  articulo_id     text not null references public.articulos(id) on delete cascade,
   sku             text not null,
   nombre          text not null,
   codigo_barras   text,
@@ -113,10 +113,10 @@ create policy variantes_delete on public.articulos_variantes
 -- Solo accesible con permiso catalogo.ver_costes (oculta costes al Comercial).
 -- =============================================================================
 create table public.articulos_costes (
-  id                uuid primary key default gen_random_uuid(),
-  organizacion_id   uuid not null references public.organizaciones(id) on delete cascade,
-  articulo_id       uuid not null references public.articulos(id) on delete cascade,
-  variante_id       uuid references public.articulos_variantes(id) on delete cascade,
+  id                text primary key default public.fn_gen_id6(),
+  organizacion_id   text not null references public.organizaciones(id) on delete cascade,
+  articulo_id       text not null references public.articulos(id) on delete cascade,
+  variante_id       text references public.articulos_variantes(id) on delete cascade,
   coste_compra      numeric(14,4) not null default 0 check (coste_compra >= 0),
   coste_escandallo  numeric(14,4),
   coste_medio       numeric(14,4),
@@ -127,7 +127,7 @@ create table public.articulos_costes (
 );
 
 create unique index idx_articulos_costes_unico
-  on public.articulos_costes (articulo_id, coalesce(variante_id, '00000000-0000-0000-0000-000000000000'::uuid))
+  on public.articulos_costes (articulo_id, coalesce(variante_id, ''))
   where eliminado_en is null;
 create index idx_articulos_costes_org on public.articulos_costes (organizacion_id);
 
@@ -169,11 +169,11 @@ create policy articulos_costes_delete on public.articulos_costes
 
 -- Líneas de tarifa (precios por tarifa / volumen)
 create table public.tarifas_lineas (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  tarifa_id       uuid not null references public.tarifas(id) on delete cascade,
-  articulo_id     uuid not null references public.articulos(id) on delete cascade,
-  variante_id     uuid references public.articulos_variantes(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  tarifa_id       text not null references public.tarifas(id) on delete cascade,
+  articulo_id     text not null references public.articulos(id) on delete cascade,
+  variante_id     text references public.articulos_variantes(id) on delete cascade,
   cantidad_minima numeric(14,4) not null default 1 check (cantidad_minima > 0),
   precio          numeric(14,4) not null check (precio >= 0),
   descuento_pct   numeric(7,4) not null default 0 check (descuento_pct >= 0 and descuento_pct <= 100),
@@ -211,11 +211,11 @@ create policy tarifas_lineas_delete on public.tarifas_lineas
 
 -- Proveedores habituales por artículo (también protegido por ver_costes para no filtrar costes de compra)
 create table public.articulos_proveedores (
-  id                   uuid primary key default gen_random_uuid(),
-  organizacion_id      uuid not null references public.organizaciones(id) on delete cascade,
-  articulo_id          uuid not null references public.articulos(id) on delete cascade,
-  variante_id          uuid references public.articulos_variantes(id) on delete cascade,
-  proveedor_id         uuid not null references public.proveedores(id) on delete cascade,
+  id                   text primary key default public.fn_gen_id6(),
+  organizacion_id      text not null references public.organizaciones(id) on delete cascade,
+  articulo_id          text not null references public.articulos(id) on delete cascade,
+  variante_id          text references public.articulos_variantes(id) on delete cascade,
+  proveedor_id         text not null references public.proveedores(id) on delete cascade,
   referencia_proveedor text,
   coste                numeric(14,4) not null default 0 check (coste >= 0),
   plazo_entrega_dias   integer,

@@ -72,12 +72,12 @@ create trigger trg_mov_stock_existencias
 
 -- 3. Traspaso atómico entre dos almacenes
 create or replace function public.fn_traspaso_stock(
-  p_organizacion_id   uuid,
-  p_articulo_id       uuid,
-  p_almacen_origen_id uuid,
-  p_almacen_dest_id   uuid,
+  p_organizacion_id   text,
+  p_articulo_id       text,
+  p_almacen_origen_id text,
+  p_almacen_dest_id   text,
   p_cantidad          numeric,
-  p_lote_id           uuid default null,
+  p_lote_id           text default null,
   p_notas             text default null
 )
 returns boolean
@@ -114,19 +114,19 @@ $$;
 
 -- 4. Terminar orden de fabricación: consumo de componentes + entrada con lote + trazabilidad
 create or replace function public.fn_terminar_orden_fabricacion(
-  p_of_id               uuid,
+  p_of_id               text,
   p_codigo_lote_salida  text
 )
-returns uuid
+returns text
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
   v_of           public.ordenes_fabricacion%rowtype;
-  v_lote_salida  uuid;
+  v_lote_salida  text;
   v_comp         record;
-  v_lote_comp    uuid;
+  v_lote_comp    text;
   v_coste_total  numeric(14,4) := 0;
   v_coste_comp   numeric(14,4);
 begin
@@ -207,7 +207,7 @@ end;
 $$;
 
 -- 5. Trazabilidad hacia atrás (de un lote fabricado a sus lotes de componentes)
-create or replace function public.fn_trazabilidad_hacia_atras(p_lote_id uuid)
+create or replace function public.fn_trazabilidad_hacia_atras(p_lote_id text)
 returns table (
   orden_codigo          text,
   componente_referencia text,
@@ -235,7 +235,7 @@ as $$
 $$;
 
 -- 6. Trazabilidad hacia delante (de un lote de componente a los lotes finales afectados)
-create or replace function public.fn_trazabilidad_hacia_delante(p_lote_componente_id uuid)
+create or replace function public.fn_trazabilidad_hacia_delante(p_lote_componente_id text)
 returns table (
   orden_codigo        text,
   producto_referencia text,

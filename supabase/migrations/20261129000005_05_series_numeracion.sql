@@ -14,9 +14,9 @@ create type public.tipo_documento_serie as enum (
 );
 
 create table public.series_numeracion (
-  id               uuid primary key default gen_random_uuid(),
-  organizacion_id  uuid not null references public.organizaciones(id) on delete cascade,
-  emisor_id        uuid not null references public.emisores(id) on delete cascade,
+  id               text primary key default public.fn_gen_id6(),
+  organizacion_id  text not null references public.organizaciones(id) on delete cascade,
+  emisor_id        text not null references public.emisores(id) on delete cascade,
   tipo_documento   public.tipo_documento_serie not null,
   codigo           text not null,
   nombre           text not null,
@@ -78,7 +78,7 @@ create policy series_delete on public.series_numeracion
   );
 
 -- Reserva atómica de número correlativo con bloqueo de fila (FOR UPDATE)
-create or replace function public.fn_reservar_numero(p_serie_id uuid)
+create or replace function public.fn_reservar_numero(p_serie_id text)
 returns table (numero integer, codigo_formateado text)
 language plpgsql
 security definer

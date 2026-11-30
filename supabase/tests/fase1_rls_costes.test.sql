@@ -7,8 +7,8 @@ select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111
 
 do $$
 declare
-  v_org uuid;
-  v_art uuid;
+  v_org text;
+  v_art text;
 begin
   select id into v_org from public.organizaciones limit 1;
   insert into public.articulos (organizacion_id, referencia, nombre, tipo, precio_venta)

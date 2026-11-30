@@ -7,13 +7,13 @@ select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111
 -- Flujo completo: Presupuesto -> Factura -> Emisión -> Inmutabilidad -> Hash encadenado -> Cobro parcial y total
 do $$
 declare
-  v_org     uuid;
-  v_emisor  uuid;
-  v_cliente uuid;
-  v_pres    uuid;
-  v_fact    uuid;
+  v_org     text;
+  v_emisor  text;
+  v_cliente text;
+  v_pres    text;
+  v_fact    text;
   v_emitida public.documentos_venta%rowtype;
-  v_venc    uuid;
+  v_venc    text;
 begin
   select id into v_org from public.organizaciones limit 1;
   select id into v_emisor from public.emisores where nif = '12345678Z' limit 1;

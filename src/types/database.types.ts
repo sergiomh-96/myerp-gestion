@@ -242,6 +242,7 @@ export type Database = {
           iban: string | null;
           logo_path: string | null;
           pie_legal: string | null;
+          clausulas_documentos: Json;
           plantilla_doc: string;
           irpf_defecto_id: string | null;
           activo: boolean;
@@ -267,6 +268,7 @@ export type Database = {
           iban?: string | null;
           logo_path?: string | null;
           pie_legal?: string | null;
+          clausulas_documentos?: Json;
           plantilla_doc?: string;
           irpf_defecto_id?: string | null;
           activo?: boolean;
@@ -292,6 +294,7 @@ export type Database = {
           iban?: string | null;
           logo_path?: string | null;
           pie_legal?: string | null;
+          clausulas_documentos?: Json;
           plantilla_doc?: string;
           irpf_defecto_id?: string | null;
           activo?: boolean;
@@ -583,6 +586,7 @@ export type Database = {
           telefono: string | null;
           web: string | null;
           origen: string | null;
+          sector: Database["public"]["Enums"]["sector_cliente"] | null;
           estado: Database["public"]["Enums"]["estado_cliente"];
           comercial_id: string | null;
           notas: string | null;
@@ -603,6 +607,7 @@ export type Database = {
           telefono?: string | null;
           web?: string | null;
           origen?: string | null;
+          sector?: Database["public"]["Enums"]["sector_cliente"] | null;
           estado?: Database["public"]["Enums"]["estado_cliente"];
           comercial_id?: string | null;
           notas?: string | null;
@@ -623,6 +628,7 @@ export type Database = {
           telefono?: string | null;
           web?: string | null;
           origen?: string | null;
+          sector?: Database["public"]["Enums"]["sector_cliente"] | null;
           estado?: Database["public"]["Enums"]["estado_cliente"];
           comercial_id?: string | null;
           notas?: string | null;
@@ -978,6 +984,7 @@ export type Database = {
           controla_stock: boolean;
           traza: Database["public"]["Enums"]["tipo_traza"];
           stock_minimo: number;
+          imagen_path: string | null;
           activo: boolean;
           creado_en: string;
           actualizado_en: string;
@@ -998,6 +1005,7 @@ export type Database = {
           controla_stock?: boolean;
           traza?: Database["public"]["Enums"]["tipo_traza"];
           stock_minimo?: number;
+          imagen_path?: string | null;
           activo?: boolean;
           creado_en?: string;
           actualizado_en?: string;
@@ -1018,6 +1026,7 @@ export type Database = {
           controla_stock?: boolean;
           traza?: Database["public"]["Enums"]["tipo_traza"];
           stock_minimo?: number;
+          imagen_path?: string | null;
           activo?: boolean;
           creado_en?: string;
           actualizado_en?: string;
@@ -1514,10 +1523,12 @@ export type Database = {
           orden?: number;
         };
         Update: {
+          articulo_id?: string | null;
           descripcion?: string;
           es_texto?: boolean;
           es_opcional?: boolean;
           cantidad?: number;
+          unidad?: string;
           precio_unitario?: number;
           descuento_pct?: number;
           iva_pct?: number;
@@ -2279,6 +2290,16 @@ export type Database = {
         | "exento"
         | "intracomunitario"
         | "exportacion";
+      sector_cliente:
+        | "instalador_clima"
+        | "instalador_electrico"
+        | "distribuidor"
+        | "reformista"
+        | "particular"
+        | "fontanero"
+        | "integrador"
+        | "arquitecto"
+        | "ingeniero";
       tipo_almacen: "normal" | "produccion" | "transito" | "devoluciones";
       tipo_articulo: "compraventa" | "ensamblado" | "componente" | "servicio";
       tipo_cliente: "empresa" | "particular";

@@ -65,10 +65,26 @@ export async function listarArticulos(
     (costesRes.data ?? []).map((c) => [c.articulo_id, c]),
   );
 
+  const itemsRaw = artRes.data ?? [];
+  const paths = itemsRaw
+    .map((a) => a.imagen_path)
+    .filter((p): p is string => Boolean(p));
+
+  const urlByPath = new Map<string, string>();
+  if (paths.length > 0) {
+    const { data: signed } = await supabase.storage
+      .from("products_images")
+      .createSignedUrls(paths, 3600);
+    for (const s of signed ?? []) {
+      if (s.path && s.signedUrl) urlByPath.set(s.path, s.signedUrl);
+    }
+  }
+
   return {
-    items: (artRes.data ?? []).map((a) => ({
+    items: itemsRaw.map((a) => ({
       ...a,
       coste: costesMap.get(a.id) ?? null,
+      imagenUrl: a.imagen_path ? (urlByPath.get(a.imagen_path) ?? null) : null,
     })),
     total: artRes.count ?? 0,
     page,
@@ -79,11 +95,15 @@ export async function listarArticulos(
   };
 }
 
-export async function obtenerArticuloDetalle(ctx: AppContext, articuloId: string) {
+export async function obtenerArticuloDetalle(
+  ctx: AppContext,
+  articuloId: string,
+  escandalloId?: string,
+) {
   const supabase = await createClient();
   const puedeVerCostes = hasPermission(ctx, "catalogo", "ver_costes");
 
-  const [artRes, varRes, escRes, todosArtRes, dondeRes, costesRes] =
+  const [artRes, varRes, escRes, todosArtRes, dondeRes, costesRes, todosCostesRes] =
     await Promise.all([
       supabase
         .from("articulos")
@@ -106,7 +126,7 @@ export async function obtenerArticuloDetalle(ctx: AppContext, articuloId: string
         .order("version", { ascending: false }),
       supabase
         .from("articulos")
-        .select("id, referencia, nombre, tipo, unidad")
+        .select("id, referencia, nombre, descripcion, tipo, unidad")
         .eq("organizacion_id", ctx.organizacion.id)
         .neq("id", articuloId)
         .is("eliminado_en", null)
@@ -119,13 +139,24 @@ export async function obtenerArticuloDetalle(ctx: AppContext, articuloId: string
             .eq("articulo_id", articuloId)
             .is("eliminado_en", null)
         : Promise.resolve({ data: [], error: null }),
+      puedeVerCostes
+        ? supabase
+            .from("articulos_costes")
+            .select("articulo_id, coste_compra, coste_escandallo")
+            .eq("organizacion_id", ctx.organizacion.id)
+            .is("variante_id", null)
+            .is("eliminado_en", null)
+        : Promise.resolve({ data: [], error: null }),
     ]);
 
   if (!artRes.data) return null;
 
   const escandallos = escRes.data ?? [];
   const escActivo =
-    escandallos.find((e) => e.estado === "vigente") ?? escandallos[0] ?? null;
+    (escandalloId ? escandallos.find((e) => e.id === escandalloId) : null) ??
+    escandallos.find((e) => e.estado === "vigente") ??
+    escandallos[0] ??
+    null;
 
   let lineas: Array<{
     id: string;
@@ -177,8 +208,25 @@ export async function obtenerArticuloDetalle(ctx: AppContext, articuloId: string
     explosion = expRes.data ?? [];
   }
 
+  let imagenUrl: string | null = null;
+  if (artRes.data.imagen_path) {
+    const { data: signed } = await supabase.storage
+      .from("products_images")
+      .createSignedUrl(artRes.data.imagen_path, 3600);
+    imagenUrl = signed?.signedUrl ?? null;
+  }
+
+  const costePorArticulo = new Map<string, number>();
+  for (const c of todosCostesRes.data ?? []) {
+    costePorArticulo.set(
+      c.articulo_id,
+      Number(c.coste_compra ?? c.coste_escandallo ?? 0),
+    );
+  }
+
   return {
     articulo: artRes.data,
+    imagenUrl,
     variantes: varRes.data ?? [],
     costeBase:
       (costesRes.data ?? []).find((c) => c.variante_id === null) ?? null,
@@ -188,7 +236,10 @@ export async function obtenerArticuloDetalle(ctx: AppContext, articuloId: string
     operaciones,
     explosion,
     dondeSeUsa: dondeRes.data ?? [],
-    componentesDisponibles: todosArtRes.data ?? [],
+    componentesDisponibles: (todosArtRes.data ?? []).map((a) => ({
+      ...a,
+      coste_compra: costePorArticulo.get(a.id) ?? 0,
+    })),
     puedeVerCostes,
     puedeEditar: hasPermission(ctx, "catalogo", "editar"),
   };

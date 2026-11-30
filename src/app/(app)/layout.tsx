@@ -28,7 +28,7 @@ function AppShellSkeleton() {
       </div>
       <div className="flex flex-1 flex-col">
         <div className="h-14 border-b bg-background px-4" />
-        <div className="mx-auto w-full max-w-6xl space-y-4 p-6">
+        <div className="mx-auto w-full max-w-[90rem] space-y-4 p-6">
           <Skeleton className="h-8 w-48" />
           <Skeleton className="h-40 w-full" />
         </div>
@@ -69,7 +69,7 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
           emisorActivoId={ctx.emisorActivo?.id ?? null}
         />
 
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 pb-20 md:p-6 md:pb-8">
+        <main className="mx-auto w-full max-w-[90rem] flex-1 p-4 pb-20 md:p-6 md:pb-8">
           {children}
         </main>
       </div>

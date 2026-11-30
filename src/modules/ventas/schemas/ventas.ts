@@ -9,7 +9,7 @@ export const crearDocumentoSchema = z.object({
     "rectificativa",
     "simplificada",
   ]),
-  cliente_id: z.string().uuid().optional().nullable().or(z.literal("")),
+  cliente_id: z.string().trim().min(1, "ID obligatorio").optional().nullable().or(z.literal("")),
   fecha_emision: z.string().min(10),
   regimen_fiscal: z
     .enum([
@@ -26,8 +26,8 @@ export const crearDocumentoSchema = z.object({
 });
 
 export const lineaDocumentoSchema = z.object({
-  documento_id: z.string().uuid(),
-  articulo_id: z.string().uuid().optional().nullable().or(z.literal("")),
+  documento_id: z.string().trim().min(1, "ID obligatorio"),
+  articulo_id: z.string().trim().min(1, "ID obligatorio").optional().nullable().or(z.literal("")),
   descripcion: z.string().trim().min(1, "Descripción obligatoria"),
   cantidad: z.coerce.number(),
   unidad: z.string().trim().default("ud"),
@@ -39,7 +39,7 @@ export const lineaDocumentoSchema = z.object({
 });
 
 export const convertirDocumentoSchema = z.object({
-  origen_id: z.string().uuid(),
+  origen_id: z.string().trim().min(1, "ID obligatorio"),
   tipo_destino: z.enum([
     "presupuesto",
     "pedido",
@@ -51,5 +51,5 @@ export const convertirDocumentoSchema = z.object({
 });
 
 export const docIdSchema = z.object({
-  documento_id: z.string().uuid(),
+  documento_id: z.string().trim().min(1, "ID obligatorio"),
 });

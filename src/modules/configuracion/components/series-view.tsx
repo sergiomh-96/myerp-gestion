@@ -44,12 +44,14 @@ export function SeriesView({ series, emisores }: SeriesViewProps) {
   const [open, setOpen] = React.useState(false);
   const [isPending, startTransition] = React.useTransition();
 
+  const currentYear = new Date().getFullYear();
   const [emisorId, setEmisorId] = React.useState(emisores[0]?.id ?? "");
   const [tipo, setTipo] = React.useState<TipoDoc>("factura");
-  const [codigo, setCodigo] = React.useState("F");
-  const [nombre, setNombre] = React.useState("Facturas 2026");
-  const [prefijo, setPrefijo] = React.useState("F26-");
-  const [ejercicio, setEjercicio] = React.useState(2026);
+  const [codigo, setCodigo] = React.useState("FAC");
+  const [nombre, setNombre] = React.useState(`Facturas ${currentYear}`);
+  const [prefijo, setPrefijo] = React.useState(`${currentYear}-`);
+  const [ejercicio, setEjercicio] = React.useState(currentYear);
+  const [siguienteNumero, setSiguienteNumero] = React.useState(1000);
   const [porDefecto, setPorDefecto] = React.useState(true);
 
   const emisorMap = new Map(emisores.map((e) => [e.id, e.nombre_fiscal]));
@@ -64,8 +66,8 @@ export function SeriesView({ series, emisores }: SeriesViewProps) {
         nombre,
         prefijo,
         ejercicio,
-        siguiente_numero: 1,
-        digitos: 4,
+        siguiente_numero: siguienteNumero,
+        digitos: 5,
         por_defecto: porDefecto,
         activa: true,
       });
@@ -201,7 +203,13 @@ export function SeriesView({ series, emisores }: SeriesViewProps) {
                 type="number"
                 className="tabular-nums"
                 value={ejercicio}
-                onChange={(e) => setEjercicio(Number(e.target.value))}
+                onChange={(e) => {
+                  const y = Number(e.target.value);
+                  setEjercicio(y);
+                  if (y >= 2000 && y <= 2100) {
+                    setPrefijo(`${y}-`);
+                  }
+                }}
                 required
               />
             </div>
@@ -217,7 +225,7 @@ export function SeriesView({ series, emisores }: SeriesViewProps) {
             />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2">
               <Label htmlFor="ser-codigo">Código</Label>
               <Input
@@ -236,7 +244,25 @@ export function SeriesView({ series, emisores }: SeriesViewProps) {
                 required
               />
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="ser-sig">Inicio nº</Label>
+              <Input
+                id="ser-sig"
+                type="number"
+                min={1}
+                className="tabular-nums"
+                value={siguienteNumero}
+                onChange={(e) => setSiguienteNumero(Number(e.target.value) || 1000)}
+                required
+              />
+            </div>
           </div>
+          <p className="text-xs text-muted-foreground">
+            Formato generado:{" "}
+            <span className="font-mono font-medium text-foreground">
+              {ejercicio}-{String(siguienteNumero).padStart(5, "0")}
+            </span>
+          </p>
 
           <div className="flex items-center justify-between rounded-md border p-3">
             <Label htmlFor="ser-defecto">Serie por defecto</Label>

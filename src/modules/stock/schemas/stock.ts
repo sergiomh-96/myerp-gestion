@@ -12,8 +12,8 @@ export const almacenSchema = z.object({
 });
 
 export const movimientoStockSchema = z.object({
-  articulo_id: z.string().uuid("Selecciona un artículo"),
-  almacen_id: z.string().uuid("Selecciona un almacén"),
+  articulo_id: z.string().trim().min(1, "Selecciona un artículo"),
+  almacen_id: z.string().trim().min(1, "Selecciona un almacén"),
   lote_codigo: z.string().trim().optional().nullable(),
   cantidad: z.coerce.number().refine((v) => v !== 0, "La cantidad no puede ser 0"),
   coste_unitario: z.coerce.number().min(0).default(0),
@@ -30,13 +30,13 @@ export const movimientoStockSchema = z.object({
 });
 
 export const traspasoStockSchema = z.object({
-  articulo_id: z.string().uuid(),
-  almacen_origen_id: z.string().uuid(),
-  almacen_dest_id: z.string().uuid(),
+  articulo_id: z.string().trim().min(1, "ID obligatorio"),
+  almacen_origen_id: z.string().trim().min(1, "ID obligatorio"),
+  almacen_dest_id: z.string().trim().min(1, "ID obligatorio"),
   cantidad: z.coerce.number().positive(),
   notas: z.string().trim().optional().nullable(),
 });
 
 export const trazabilidadQuerySchema = z.object({
-  lote_id: z.string().uuid(),
+  lote_id: z.string().trim().min(1, "ID obligatorio"),
 });

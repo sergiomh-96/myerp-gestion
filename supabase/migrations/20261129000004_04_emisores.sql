@@ -5,8 +5,8 @@
 create type public.regimen_emisor as enum ('autonomo', 'sociedad');
 
 create table public.emisores (
-  id                uuid primary key default gen_random_uuid(),
-  organizacion_id   uuid not null references public.organizaciones(id) on delete cascade,
+  id                text primary key default public.fn_gen_id6(),
+  organizacion_id   text not null references public.organizaciones(id) on delete cascade,
   nif               text not null,
   nombre_fiscal     text not null,
   nombre_comercial  text,
@@ -22,7 +22,7 @@ create table public.emisores (
   logo_path         text,
   pie_legal         text,
   plantilla_doc     text not null default 'clasica',
-  irpf_defecto_id   uuid, -- FK a impuestos añadida en migración 06
+  irpf_defecto_id   text, -- FK a impuestos añadida en migración 06
   activo            boolean not null default true,
   creado_en         timestamptz not null default now(),
   actualizado_en    timestamptz not null default now(),
@@ -38,15 +38,15 @@ create trigger trg_emisores_actualizado
   for each row execute function public.fn_set_actualizado_en();
 
 create table public.miembros_emisores (
-  miembro_id uuid not null references public.miembros(id) on delete cascade,
-  emisor_id  uuid not null references public.emisores(id) on delete cascade,
+  miembro_id text not null references public.miembros(id) on delete cascade,
+  emisor_id  text not null references public.emisores(id) on delete cascade,
   primary key (miembro_id, emisor_id)
 );
 
 create index idx_miembros_emisores_emisor on public.miembros_emisores (emisor_id);
 
 -- Helper RLS para comprobar acceso de un usuario a un emisor concreto
-create or replace function public.fn_puede_emisor(p_emisor uuid)
+create or replace function public.fn_puede_emisor(p_emisor text)
 returns boolean
 language sql
 stable

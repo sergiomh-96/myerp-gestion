@@ -11,7 +11,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_articulo_padre uuid;
+  v_articulo_padre text;
   v_hay_ciclo      boolean;
 begin
   select articulo_id into v_articulo_padre
@@ -55,14 +55,14 @@ create trigger trg_escandallo_lineas_sin_ciclos
 
 -- 2. Explosión multinivel de materiales con mermas acumuladas
 create or replace function public.fn_explotar_escandallo(
-  p_escandallo_id uuid,
+  p_escandallo_id text,
   p_cantidad      numeric default 1,
-  p_variante_id   uuid default null
+  p_variante_id   text default null
 )
 returns table (
   nivel                  integer,
-  componente_articulo_id uuid,
-  componente_variante_id uuid,
+  componente_articulo_id text,
+  componente_variante_id text,
   referencia             text,
   nombre                 text,
   tipo                   public.tipo_articulo,
@@ -144,10 +144,10 @@ as $$
 $$;
 
 -- 3. "Dónde se usa" un componente
-create or replace function public.fn_donde_se_usa(p_articulo_id uuid)
+create or replace function public.fn_donde_se_usa(p_articulo_id text)
 returns table (
-  escandallo_id       uuid,
-  articulo_padre_id   uuid,
+  escandallo_id       text,
+  articulo_padre_id   text,
   referencia_padre    text,
   nombre_padre        text,
   version             integer,
@@ -179,7 +179,7 @@ as $$
 $$;
 
 -- 4. Cálculo de coste del escandallo (materiales hoja con mermas + operaciones + indirecto)
-create or replace function public.fn_calcular_coste_escandallo(p_escandallo_id uuid)
+create or replace function public.fn_calcular_coste_escandallo(p_escandallo_id text)
 returns table (
   coste_materiales  numeric(14,4),
   coste_operaciones numeric(14,4),
@@ -246,7 +246,7 @@ begin
   -- Actualizar articulos_costes si es vigente o el único escandallo
   insert into public.articulos_costes (organizacion_id, articulo_id, variante_id, coste_escandallo, creado_por)
   values (v_esc.organizacion_id, v_esc.articulo_id, v_esc.variante_id, v_total, auth.uid())
-  on conflict (articulo_id, coalesce(variante_id, '00000000-0000-0000-0000-000000000000'::uuid))
+  on conflict (articulo_id, coalesce(variante_id, ''))
   where eliminado_en is null
   do update set coste_escandallo = excluded.coste_escandallo, actualizado_en = now();
 
@@ -259,8 +259,8 @@ end;
 $$;
 
 -- 5. Crear nueva versión duplicando líneas y operaciones sin perder historial
-create or replace function public.fn_nueva_version_escandallo(p_escandallo_id uuid)
-returns uuid
+create or replace function public.fn_nueva_version_escandallo(p_escandallo_id text)
+returns text
 language plpgsql
 security definer
 set search_path = ''
@@ -268,7 +268,7 @@ as $$
 declare
   v_orig        public.escandallos%rowtype;
   v_next_ver    integer;
-  v_new_id      uuid;
+  v_new_id      text;
 begin
   select * into v_orig
   from public.escandallos

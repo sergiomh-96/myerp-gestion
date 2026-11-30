@@ -14,8 +14,8 @@ create type public.tipo_movimiento_stock as enum (
 );
 
 create table public.almacenes (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
   codigo          text not null,
   nombre          text not null,
   tipo            public.tipo_almacen not null default 'normal',
@@ -46,9 +46,9 @@ create policy almacenes_delete on public.almacenes
   for delete to authenticated using (public.fn_tiene_permiso(organizacion_id, 'stock', 'borrar'));
 
 create table public.ubicaciones (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  almacen_id      uuid not null references public.almacenes(id) on delete cascade,
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  almacen_id      text not null references public.almacenes(id) on delete cascade,
   codigo          text not null,
   descripcion     text,
   activa          boolean not null default true,
@@ -73,12 +73,12 @@ create policy ubicaciones_delete on public.ubicaciones
   for delete to authenticated using (public.fn_tiene_permiso(organizacion_id, 'stock', 'borrar'));
 
 create table public.lotes (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  articulo_id     uuid not null references public.articulos(id),
-  variante_id     uuid references public.articulos_variantes(id),
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  articulo_id     text not null references public.articulos(id),
+  variante_id     text references public.articulos_variantes(id),
   codigo          text not null,
-  proveedor_id    uuid references public.proveedores(id),
+  proveedor_id    text references public.proveedores(id),
   fecha_recepcion date not null default current_date,
   fecha_caducidad date,
   notas           text,
@@ -101,11 +101,11 @@ create policy lotes_delete on public.lotes
   for delete to authenticated using (false);
 
 create table public.series_producto (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  articulo_id     uuid not null references public.articulos(id),
-  variante_id     uuid references public.articulos_variantes(id),
-  lote_id         uuid references public.lotes(id),
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  articulo_id     text not null references public.articulos(id),
+  variante_id     text references public.articulos_variantes(id),
+  lote_id         text references public.lotes(id),
   numero_serie    text not null,
   mac_address     text,
   estado          text not null default 'disponible' check (estado in ('disponible', 'reservado', 'entregado', 'devuelto')),
@@ -129,19 +129,19 @@ create policy series_prod_delete on public.series_producto
 
 -- LIBRO MAYOR INMUTABLE DE STOCK (Regla 02: solo inserción)
 create table public.movimientos_stock (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  articulo_id     uuid not null references public.articulos(id),
-  variante_id     uuid references public.articulos_variantes(id),
-  almacen_id      uuid not null references public.almacenes(id),
-  ubicacion_id    uuid references public.ubicaciones(id),
-  lote_id         uuid references public.lotes(id),
-  serie_id        uuid references public.series_producto(id),
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  articulo_id     text not null references public.articulos(id),
+  variante_id     text references public.articulos_variantes(id),
+  almacen_id      text not null references public.almacenes(id),
+  ubicacion_id    text references public.ubicaciones(id),
+  lote_id         text references public.lotes(id),
+  serie_id        text references public.series_producto(id),
   cantidad        numeric(14,4) not null check (cantidad <> 0),
   coste_unitario  numeric(14,4) not null default 0 check (coste_unitario >= 0),
   tipo            public.tipo_movimiento_stock not null,
   origen_tipo     text,
-  origen_id       uuid,
+  origen_id       text,
   notas           text,
   creado_en       timestamptz not null default now(),
   creado_por      uuid references auth.users(id) default auth.uid()
@@ -164,11 +164,11 @@ create policy mov_stock_delete on public.movimientos_stock
 
 -- Tabla derivada de existencias (mantenida automáticamente por trigger)
 create table public.existencias (
-  id              uuid primary key default gen_random_uuid(),
-  organizacion_id uuid not null references public.organizaciones(id) on delete cascade,
-  articulo_id     uuid not null references public.articulos(id),
-  variante_id     uuid references public.articulos_variantes(id),
-  almacen_id      uuid not null references public.almacenes(id),
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  articulo_id     text not null references public.articulos(id),
+  variante_id     text references public.articulos_variantes(id),
+  almacen_id      text not null references public.almacenes(id),
   fisico          numeric(14,4) not null default 0,
   reservado       numeric(14,4) not null default 0,
   disponible      numeric(14,4) generated always as (fisico - reservado) stored,
@@ -177,7 +177,7 @@ create table public.existencias (
 );
 
 create unique index idx_existencias_unico
-  on public.existencias (articulo_id, coalesce(variante_id, '00000000-0000-0000-0000-000000000000'::uuid), almacen_id);
+  on public.existencias (articulo_id, coalesce(variante_id, ''), almacen_id);
 create index idx_existencias_org on public.existencias (organizacion_id, almacen_id);
 
 alter table public.existencias enable row level security;

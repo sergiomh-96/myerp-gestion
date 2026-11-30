@@ -9,7 +9,7 @@ import { COOKIE_EMISOR, COOKIE_ORG, getContexto } from "@/lib/auth/context";
 import type { ActionResult } from "@/lib/actions/create-action";
 
 const setEmisorSchema = z.object({
-  emisorId: z.string().uuid(),
+  emisorId: z.string().trim().min(1, "ID obligatorio"),
 });
 
 export async function cambiarEmisorActivo(
