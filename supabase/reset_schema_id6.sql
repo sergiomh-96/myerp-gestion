@@ -4637,3 +4637,106 @@ $$;
 
 alter table public.emisores
   add column if not exists clausulas_documentos jsonb not null default '{}'::jsonb;
+
+-- =============================================================================
+-- 30: Campo Referencia Proveedor en artículos del catálogo
+-- =============================================================================
+
+alter table public.articulos
+  add column if not exists referencia_proveedor text;
+
+create index if not exists idx_articulos_ref_proveedor
+  on public.articulos (organizacion_id, referencia_proveedor);
+
+-- =============================================================================
+-- 31: Campo uso_comercial (compra | venta | ambos) en artículos del catálogo
+-- =============================================================================
+
+alter table public.articulos
+  add column if not exists uso_comercial text not null default 'ambos'
+  check (uso_comercial in ('compra', 'venta', 'ambos'));
+
+-- =============================================================================
+-- 32: Logística en artículos (largo, ancho, alto, peso) y Datos de compra en articulos_proveedores
+-- =============================================================================
+
+alter table public.articulos
+  add column if not exists largo_cm numeric(10,2) check (largo_cm is null or largo_cm >= 0),
+  add column if not exists ancho_cm numeric(10,2) check (ancho_cm is null or ancho_cm >= 0),
+  add column if not exists alto_cm  numeric(10,2) check (alto_cm is null or alto_cm >= 0),
+  add column if not exists peso_kg  numeric(10,3) check (peso_kg is null or peso_kg >= 0);
+
+alter table public.articulos_proveedores
+  add column if not exists coste_envio   numeric(14,4) not null default 0 check (coste_envio >= 0),
+  add column if not exists enlace        text,
+  add column if not exists observaciones text;
+
+-- =============================================================================
+-- 33: Campos provincia, pais y web en proveedores
+-- =============================================================================
+
+alter table public.proveedores
+  add column if not exists provincia text,
+  add column if not exists pais      text not null default 'ES',
+  add column if not exists web       text;
+
+-- =============================================================================
+-- 34: Ficha completa de proveedores (dirección, condiciones fiscales, tipos de pago y contactos)
+-- =============================================================================
+
+alter table public.proveedores
+  add column if not exists direccion            text,
+  add column if not exists codigo_postal        text,
+  add column if not exists ciudad               text,
+  add column if not exists regimen_fiscal       text not null default 'iva_general',
+  add column if not exists descuento_pct        numeric(5,2) not null default 0 check (descuento_pct between 0 and 100),
+  add column if not exists aplica_irpf          boolean not null default false,
+  add column if not exists irpf_pct             numeric(5,2) not null default 0 check (irpf_pct between 0 and 100),
+  add column if not exists iban                 text,
+  add column if not exists tipos_pago_aceptados text[] not null default '{}'::text[];
+
+create table if not exists public.proveedores_contactos (
+  id              text primary key default public.fn_gen_id6(),
+  organizacion_id text not null references public.organizaciones(id) on delete cascade,
+  proveedor_id    text not null references public.proveedores(id) on delete cascade,
+  nombre          text not null,
+  cargo           text,
+  email           text,
+  telefono        text,
+  es_principal    boolean not null default false,
+  creado_en       timestamptz not null default now(),
+  actualizado_en  timestamptz not null default now(),
+  creado_por      uuid references auth.users(id) default auth.uid(),
+  eliminado_en    timestamptz
+);
+
+create index if not exists idx_proveedores_contactos_org on public.proveedores_contactos (organizacion_id);
+create index if not exists idx_proveedores_contactos_prov on public.proveedores_contactos (proveedor_id);
+
+drop trigger if exists trg_proveedores_contactos_actualizado on public.proveedores_contactos;
+create trigger trg_proveedores_contactos_actualizado
+  before update on public.proveedores_contactos
+  for each row execute function public.fn_set_actualizado_en();
+
+alter table public.proveedores_contactos enable row level security;
+
+drop policy if exists prov_contactos_select on public.proveedores_contactos;
+create policy prov_contactos_select on public.proveedores_contactos
+  for select to authenticated
+  using (public.fn_tiene_permiso(organizacion_id, 'compras', 'ver'));
+
+drop policy if exists prov_contactos_insert on public.proveedores_contactos;
+create policy prov_contactos_insert on public.proveedores_contactos
+  for insert to authenticated
+  with check (public.fn_tiene_permiso(organizacion_id, 'compras', 'editar'));
+
+drop policy if exists prov_contactos_update on public.proveedores_contactos;
+create policy prov_contactos_update on public.proveedores_contactos
+  for update to authenticated
+  using (public.fn_tiene_permiso(organizacion_id, 'compras', 'editar'))
+  with check (public.fn_tiene_permiso(organizacion_id, 'compras', 'editar'));
+
+drop policy if exists prov_contactos_delete on public.proveedores_contactos;
+create policy prov_contactos_delete on public.proveedores_contactos
+  for delete to authenticated
+  using (public.fn_tiene_permiso(organizacion_id, 'compras', 'editar'));

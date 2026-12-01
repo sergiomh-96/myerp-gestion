@@ -1,8 +1,10 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  ChevronDown,
   LayoutDashboard,
   Users,
   Package,
@@ -24,6 +26,7 @@ export interface NavItemConfig {
   href: string;
   modulo?: string;
   implementado: boolean;
+  children?: { key: string; label: string; href: string }[];
 }
 
 const NAV_ITEMS: NavItemConfig[] = [
@@ -31,7 +34,17 @@ const NAV_ITEMS: NavItemConfig[] = [
   { key: "clientes", label: es.nav.clientes, href: "/clientes", modulo: "clientes", implementado: true },
   { key: "catalogo", label: es.nav.catalogo, href: "/catalogo", modulo: "catalogo", implementado: true },
   { key: "ventas", label: es.nav.ventas, href: "/ventas", modulo: "ventas", implementado: true },
-  { key: "compras", label: es.nav.compras, href: "/compras", modulo: "compras", implementado: true },
+  {
+    key: "compras",
+    label: es.nav.compras,
+    href: "/compras",
+    modulo: "compras",
+    implementado: true,
+    children: [
+      { key: "compras-pedidos", label: "Pedidos", href: "/compras" },
+      { key: "compras-proveedores", label: "Proveedores", href: "/compras/proveedores" },
+    ],
+  },
   { key: "stock", label: es.nav.stock, href: "/stock", modulo: "stock", implementado: true },
   { key: "produccion", label: es.nav.produccion, href: "/produccion", modulo: "produccion", implementado: true },
   { key: "finanzas", label: es.nav.finanzas, href: "/finanzas", modulo: "finanzas", implementado: true },
@@ -69,6 +82,13 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const pathname = usePathname();
   const permSet = new Set(permisos);
+  const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>(() => ({
+    compras: pathname.startsWith("/compras"),
+  }));
+
+  function toggleGroup(key: string) {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
 
   const visibleItems = NAV_ITEMS.filter((item) => {
     if (!item.modulo) return true;
@@ -112,6 +132,58 @@ export function AppSidebar({
                 <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                   Pronto
                 </span>
+              </div>
+            );
+          }
+
+          if (item.children && item.children.length > 0) {
+            const isOpen = openGroups[item.key] ?? isActive;
+            return (
+              <div key={item.key} className="space-y-0.5">
+                <button
+                  type="button"
+                  data-testid={`nav-${item.key}`}
+                  onClick={() => toggleGroup(item.key)}
+                  className={cn(
+                    "flex w-full items-center justify-between rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
+                    isActive
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4" />
+                    {item.label}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      "h-3.5 w-3.5 transition-transform",
+                      isOpen ? "rotate-180" : "",
+                    )}
+                  />
+                </button>
+                {isOpen ? (
+                  <div className="ml-4 space-y-0.5 border-l pl-2.5">
+                    {item.children.map((sub) => {
+                      const subActive = pathname === sub.href;
+                      return (
+                        <Link
+                          key={sub.key}
+                          href={sub.href}
+                          data-testid={`nav-${sub.key}`}
+                          className={cn(
+                            "block rounded-md px-2.5 py-1.5 text-sm transition-colors",
+                            subActive
+                              ? "bg-primary/10 font-medium text-primary"
+                              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                          )}
+                        >
+                          {sub.label}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
             );
           }

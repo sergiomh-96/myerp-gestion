@@ -24,9 +24,11 @@ export const guardarArticulo = createAction({
     const payload = {
       organizacion_id: ctx.organizacion.id,
       referencia: input.referencia,
+      referencia_proveedor: input.referencia_proveedor || null,
       nombre: input.nombre,
       descripcion: input.descripcion || null,
       tipo: input.tipo,
+      uso_comercial: input.uso_comercial,
       categoria_id: input.categoria_id || null,
       unidad: input.unidad,
       precio_venta: input.precio_venta,
@@ -34,6 +36,10 @@ export const guardarArticulo = createAction({
       controla_stock: input.tipo === "servicio" ? false : input.controla_stock,
       traza: input.traza,
       stock_minimo: input.stock_minimo,
+      largo_cm: input.largo_cm ?? null,
+      ancho_cm: input.ancho_cm ?? null,
+      alto_cm: input.alto_cm ?? null,
+      peso_kg: input.peso_kg ?? null,
       activo: input.activo,
     };
 
@@ -87,22 +93,69 @@ export const guardarVariante = createAction({
   permission: { modulo: "catalogo", accion: "editar" },
   handler: async (input, ctx) => {
     const supabase = await createClient();
+    const payload = {
+      organizacion_id: ctx.organizacion.id,
+      articulo_id: input.articulo_id,
+      sku: input.sku,
+      nombre: input.nombre,
+      codigo_barras: input.codigo_barras || null,
+      atributos: input.atributos,
+      precio_venta: input.precio_venta ?? null,
+    };
+
+    if (input.id) {
+      const { data, error } = await supabase
+        .from("articulos_variantes")
+        .update(payload)
+        .eq("id", input.id)
+        .eq("articulo_id", input.articulo_id)
+        .eq("organizacion_id", ctx.organizacion.id)
+        .select("*")
+        .single();
+      if (error) throw new Error(error.message);
+      revalidatePath(`/catalogo/${input.articulo_id}`);
+      return data;
+    }
+
     const { data, error } = await supabase
       .from("articulos_variantes")
-      .insert({
-        organizacion_id: ctx.organizacion.id,
-        articulo_id: input.articulo_id,
-        sku: input.sku,
-        nombre: input.nombre,
-        codigo_barras: input.codigo_barras || null,
-        atributos: input.atributos,
-        precio_venta: input.precio_venta ?? null,
-      })
+      .insert(payload)
       .select("*")
       .single();
     if (error) throw new Error(error.message);
     revalidatePath(`/catalogo/${input.articulo_id}`);
     return data;
+  },
+});
+
+export const eliminarVariante = createAction({
+  schema: z.object({
+    id: z.string().trim().min(1, "ID obligatorio"),
+    articulo_id: z.string().trim().min(1, "ID de artículo obligatorio"),
+  }),
+  permission: { modulo: "catalogo", accion: "editar" },
+  handler: async (input, ctx) => {
+    const supabase = await createClient();
+    const { data: deleted, error } = await supabase
+      .from("articulos_variantes")
+      .delete()
+      .eq("id", input.id)
+      .eq("articulo_id", input.articulo_id)
+      .eq("organizacion_id", ctx.organizacion.id)
+      .select("id");
+
+    if (error || !deleted || deleted.length === 0) {
+      const { error: softErr } = await supabase
+        .from("articulos_variantes")
+        .update({ eliminado_en: new Date().toISOString() })
+        .eq("id", input.id)
+        .eq("articulo_id", input.articulo_id)
+        .eq("organizacion_id", ctx.organizacion.id);
+      if (softErr) throw new Error(softErr.message);
+    }
+
+    revalidatePath(`/catalogo/${input.articulo_id}`);
+    return { id: input.id };
   },
 });
 
@@ -486,9 +539,11 @@ export const importarArticulosCsv = createAction({
       articulo: {
         organizacion_id: string;
         referencia: string;
+        referencia_proveedor: string | null;
         nombre: string;
         descripcion: string | null;
         tipo: "compraventa" | "ensamblado" | "componente" | "servicio";
+        uso_comercial: "compra" | "venta" | "ambos";
         unidad: string;
         precio_venta: number;
         traza: "ninguna" | "lote" | "serie";
@@ -518,11 +573,21 @@ export const importarArticulosCsv = createAction({
       const rawCoste = (row["coste_compra"] || row["coste"] || "").replace(",", ".").trim();
       const costeCompra = rawCoste !== "" && !Number.isNaN(Number(rawCoste)) ? Number(rawCoste) : null;
 
+      const rawUso = (row["uso_comercial"] || row["uso"] || "ambos").trim().toLowerCase();
+      const usoComercial: "compra" | "venta" | "ambos" =
+        rawUso === "compra" || rawUso.includes("compra") && !rawUso.includes("venta")
+          ? "compra"
+          : rawUso === "venta" || rawUso.includes("venta") && !rawUso.includes("compra")
+            ? "venta"
+            : "ambos";
+
       const parsed = articuloSchema.safeParse({
         referencia: row["referencia"] || row["sku"] || "",
+        referencia_proveedor: row["referencia_proveedor"] || row["ref_proveedor"] || null,
         nombre: row["nombre"] || "",
         descripcion: row["descripcion"] || null,
         tipo,
+        uso_comercial: usoComercial,
         unidad: row["unidad"] || "ud",
         precio_venta: Number((row["precio_venta"] || row["precio"] || "0").replace(",", ".")),
         traza,
@@ -537,9 +602,11 @@ export const importarArticulosCsv = createAction({
           articulo: {
             organizacion_id: ctx.organizacion.id,
             referencia: parsed.data.referencia,
+            referencia_proveedor: parsed.data.referencia_proveedor || null,
             nombre: parsed.data.nombre,
             descripcion: parsed.data.descripcion || null,
             tipo: parsed.data.tipo,
+            uso_comercial: parsed.data.uso_comercial,
             unidad: parsed.data.unidad,
             precio_venta: parsed.data.precio_venta,
             traza: parsed.data.traza,
@@ -732,9 +799,11 @@ export const duplicarArticulo = createAction({
       .insert({
         organizacion_id: ctx.organizacion.id,
         referencia: nuevaRef,
+        referencia_proveedor: orig.referencia_proveedor,
         nombre: `${orig.nombre} (copia)`,
         descripcion: orig.descripcion,
         tipo: orig.tipo,
+        uso_comercial: orig.uso_comercial,
         categoria_id: orig.categoria_id,
         unidad: orig.unidad,
         precio_venta: orig.precio_venta,
@@ -742,6 +811,10 @@ export const duplicarArticulo = createAction({
         controla_stock: orig.controla_stock,
         traza: orig.traza,
         stock_minimo: orig.stock_minimo,
+        largo_cm: orig.largo_cm,
+        ancho_cm: orig.ancho_cm,
+        alto_cm: orig.alto_cm,
+        peso_kg: orig.peso_kg,
         activo: orig.activo,
       })
       .select("*")
@@ -790,5 +863,117 @@ export const duplicarArticulo = createAction({
 
     revalidatePath("/catalogo");
     return nuevo;
+  },
+});
+
+const guardarDatosCompraSchema = z.object({
+  articulo_id: z.string().trim().min(1, "ID de artículo obligatorio"),
+  filas: z.array(
+    z.object({
+      id: z.string().trim().min(1).optional(),
+      proveedor_id: z.string().trim().min(1, "Proveedor obligatorio"),
+      referencia_proveedor: z.string().trim().optional().nullable(),
+      coste: z.coerce.number().min(0).default(0),
+      coste_envio: z.coerce.number().min(0).default(0),
+      enlace: z.string().trim().optional().nullable(),
+      observaciones: z.string().trim().optional().nullable(),
+    }),
+  ),
+});
+
+export const guardarDatosCompraArticulo = createAction({
+  schema: guardarDatosCompraSchema,
+  permission: { modulo: "catalogo", accion: "ver_costes" },
+  handler: async (input, ctx) => {
+    const supabase = await createClient();
+    const nowIso = new Date().toISOString();
+
+    const { data: existing } = await supabase
+      .from("articulos_proveedores")
+      .select("id")
+      .eq("articulo_id", input.articulo_id)
+      .eq("organizacion_id", ctx.organizacion.id)
+      .is("eliminado_en", null);
+
+    const keepIds = new Set(
+      input.filas.map((f) => f.id).filter((id): id is string => Boolean(id)),
+    );
+    const removeIds = (existing ?? [])
+      .map((r) => r.id)
+      .filter((id) => !keepIds.has(id));
+
+    if (removeIds.length > 0) {
+      const { error } = await supabase
+        .from("articulos_proveedores")
+        .update({ eliminado_en: nowIso })
+        .in("id", removeIds)
+        .eq("articulo_id", input.articulo_id)
+        .eq("organizacion_id", ctx.organizacion.id);
+      if (error) throw new Error(error.message);
+    }
+
+    for (const f of input.filas) {
+      if (f.id) {
+        const { error } = await supabase
+          .from("articulos_proveedores")
+          .update({
+            proveedor_id: f.proveedor_id,
+            referencia_proveedor: f.referencia_proveedor || null,
+            coste: f.coste,
+            coste_envio: f.coste_envio,
+            enlace: f.enlace || null,
+            observaciones: f.observaciones || null,
+          })
+          .eq("id", f.id)
+          .eq("articulo_id", input.articulo_id)
+          .eq("organizacion_id", ctx.organizacion.id);
+        if (error) throw new Error(error.message);
+      } else {
+        const { error } = await supabase.from("articulos_proveedores").insert({
+          organizacion_id: ctx.organizacion.id,
+          articulo_id: input.articulo_id,
+          proveedor_id: f.proveedor_id,
+          referencia_proveedor: f.referencia_proveedor || null,
+          coste: f.coste,
+          coste_envio: f.coste_envio,
+          enlace: f.enlace || null,
+          observaciones: f.observaciones || null,
+        });
+        if (error) throw new Error(error.message);
+      }
+    }
+
+    // Sincronizar articulos_costes.coste_compra con el mayor coste de proveedor
+    if (input.filas.length > 0) {
+      const maxCoste = input.filas.reduce(
+        (max, f) => Math.max(max, Number(f.coste || 0)),
+        0,
+      );
+      const { data: existingCoste } = await supabase
+        .from("articulos_costes")
+        .select("id")
+        .eq("articulo_id", input.articulo_id)
+        .is("variante_id", null)
+        .is("eliminado_en", null)
+        .maybeSingle();
+
+      if (existingCoste) {
+        await supabase
+          .from("articulos_costes")
+          .update({ coste_compra: maxCoste })
+          .eq("id", existingCoste.id);
+      } else {
+        await supabase.from("articulos_costes").insert({
+          organizacion_id: ctx.organizacion.id,
+          articulo_id: input.articulo_id,
+          variante_id: null,
+          coste_compra: maxCoste,
+        });
+      }
+    }
+
+    revalidatePath(`/catalogo/${input.articulo_id}`);
+    revalidatePath("/catalogo");
+    return { ok: true };
   },
 });

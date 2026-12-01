@@ -7,9 +7,11 @@ export const articuloSchema = z.object({
     .trim()
     .min(1, "La referencia es obligatoria")
     .transform((v) => v.toUpperCase()),
+  referencia_proveedor: z.string().trim().optional().nullable(),
   nombre: z.string().trim().min(2, "El nombre es obligatorio"),
   descripcion: z.string().trim().optional().nullable(),
   tipo: z.enum(["compraventa", "ensamblado", "componente", "servicio"]).default("compraventa"),
+  uso_comercial: z.enum(["compra", "venta", "ambos"]).default("ambos"),
   categoria_id: z.string().trim().min(1, "ID obligatorio").optional().nullable().or(z.literal("")),
   unidad: z.string().trim().min(1).default("ud"),
   precio_venta: z.coerce.number().min(0, "El precio no puede ser negativo").default(0),
@@ -18,10 +20,15 @@ export const articuloSchema = z.object({
   controla_stock: z.boolean().default(true),
   traza: z.enum(["ninguna", "lote", "serie"]).default("ninguna"),
   stock_minimo: z.coerce.number().min(0).default(0),
+  largo_cm: z.coerce.number().min(0).optional().nullable(),
+  ancho_cm: z.coerce.number().min(0).optional().nullable(),
+  alto_cm: z.coerce.number().min(0).optional().nullable(),
+  peso_kg: z.coerce.number().min(0).optional().nullable(),
   activo: z.boolean().default(true),
 });
 
 export const varianteSchema = z.object({
+  id: z.string().trim().min(1, "ID obligatorio").optional(),
   articulo_id: z.string().trim().min(1, "ID obligatorio"),
   sku: z
     .string()

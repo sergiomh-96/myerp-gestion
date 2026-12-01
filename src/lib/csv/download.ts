@@ -23,8 +23,8 @@ export const PLANTILLA_CSV_CLIENTES = [
 ].join("\r\n");
 
 export const PLANTILLA_CSV_ARTICULOS = [
-  "referencia;nombre;tipo;unidad;precio_venta;coste_compra;traza;iva_pct;descripcion",
-  "DOM-TERM-01;Termostato Domótico WiFi;ensamblado;ud;89.00;22.50;serie;21;Termostato WiFi con control de clima y relé 16A",
-  "COMP-ESP32;Módulo ESP32-S3;componente;ud;0;3.20;lote;21;Microcontrolador WiFi/BLE para placa principal",
-  "SERV-INST;Instalación y puesta en marcha;servicio;h;45.00;0;ninguna;21;Mano de obra técnica en instalación domótica",
+  "referencia;referencia_proveedor;nombre;tipo;uso_comercial;unidad;precio_venta;coste_compra;traza;iva_pct;descripcion",
+  "DOM-TERM-01;PROV-TH-2026;Termostato Domótico WiFi;ensamblado;venta;ud;89.00;22.50;serie;21;Termostato WiFi con control de clima y relé 16A",
+  "COMP-ESP32;ESP32-S3-WROOM-1;Módulo ESP32-S3;componente;compra;ud;0;3.20;lote;21;Microcontrolador WiFi/BLE para placa principal",
+  "SERV-INST;;Instalación y puesta en marcha;servicio;ambos;h;45.00;0;ninguna;21;Mano de obra técnica en instalación domótica",
 ].join("\r\n");

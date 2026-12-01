@@ -3,14 +3,16 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Calculator, CheckCircle2, Copy, ImagePlus, Layers, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, Calculator, CheckCircle2, Copy, ExternalLink, ImagePlus, Layers, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import type { Tables } from "@/types/database.types";
+import type { Enums, Tables } from "@/types/database.types";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -35,6 +37,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/layout/status-badge";
+import { ArticuloCombobox } from "@/components/forms/articulo-combobox";
 import { formatCurrency } from "@/lib/math/money";
 import { calculateMarginPercent } from "@/lib/math/bom";
 import {
@@ -43,8 +46,10 @@ import {
   crearNuevaVersionEscandallo,
   duplicarArticulo,
   eliminarImagenArticulo,
+  eliminarVariante,
   eliminarVersionEscandallo,
-  guardarCosteArticulo,
+  guardarArticulo,
+  guardarDatosCompraArticulo,
   guardarEscandalloCompleto,
   guardarVariante,
   recalcularCosteEscandallo,
@@ -82,6 +87,8 @@ interface ArticuloDetalleViewProps {
     cantidad: number;
     merma_pct: number;
   }[];
+  proveedoresArticulo: Tables<"articulos_proveedores">[];
+  proveedoresDisponibles: { id: string; nombre: string }[];
   componentesDisponibles: {
     id: string;
     referencia: string;
@@ -111,7 +118,46 @@ interface EditableOpRow {
   coste_hora: string;
 }
 
+interface EditableCompraRow {
+  key: string;
+  id?: string;
+  proveedor_id: string;
+  referencia_proveedor: string;
+  coste: string;
+  coste_envio: string;
+  enlace: string;
+  observaciones: string;
+}
+
 const MIN_ESCANDALLO_ROWS = 10;
+const MIN_COMPRA_ROWS = 5;
+
+function buildInitialCompraRows(
+  filas: Tables<"articulos_proveedores">[],
+): EditableCompraRow[] {
+  const rows: EditableCompraRow[] = filas.map((f, idx) => ({
+    key: `prov-${f.id}-${idx}`,
+    id: f.id,
+    proveedor_id: f.proveedor_id,
+    referencia_proveedor: f.referencia_proveedor ?? "",
+    coste: String(f.coste),
+    coste_envio: String(f.coste_envio ?? 0),
+    enlace: f.enlace ?? "",
+    observaciones: f.observaciones ?? "",
+  }));
+  while (rows.length < MIN_COMPRA_ROWS) {
+    rows.push({
+      key: `prov-empty-${rows.length}`,
+      proveedor_id: "",
+      referencia_proveedor: "",
+      coste: "0",
+      coste_envio: "0",
+      enlace: "",
+      observaciones: "",
+    });
+  }
+  return rows;
+}
 
 function buildInitialCompRows(
   lineas: ArticuloDetalleViewProps["lineas"],
@@ -156,6 +202,8 @@ export function ArticuloDetalleView({
   lineas,
   operaciones,
   dondeSeUsa,
+  proveedoresArticulo,
+  proveedoresDisponibles,
   componentesDisponibles,
   puedeVerCostes,
   puedeEditar,
@@ -163,19 +211,87 @@ export function ArticuloDetalleView({
   const router = useRouter();
   const [isPending, startTransition] = React.useTransition();
   const [confirmDeleteVersion, setConfirmDeleteVersion] = React.useState(false);
-  const [activeTab, setActiveTab] = React.useState(
-    articulo.tipo === "ensamblado" || escandallos.length > 0 ? "escandallo" : "general",
-  );
+  const [activeTab, setActiveTab] = React.useState("general");
 
-  // Variante nueva
+  // Variante nueva / edición
   const [vSku, setVSku] = React.useState("");
   const [vNombre, setVNombre] = React.useState("");
   const [vPrecio, setVPrecio] = React.useState("");
+  const [editingVarId, setEditingVarId] = React.useState<string | null>(null);
+  const [editVarSku, setEditVarSku] = React.useState("");
+  const [editVarNombre, setEditVarNombre] = React.useState("");
+  const [editVarPrecio, setEditVarPrecio] = React.useState("");
 
-  // Coste de compra
+  // Datos maestros editables del artículo (estilo SAP B1)
+  const [referenciaInput, setReferenciaInput] = React.useState(articulo.referencia);
+  const [refProveedorInput, setRefProveedorInput] = React.useState(
+    articulo.referencia_proveedor ?? "",
+  );
+  const [nombreInput, setNombreInput] = React.useState(articulo.nombre);
+  const [tipoInput, setTipoInput] = React.useState<Enums<"tipo_articulo">>(
+    articulo.tipo,
+  );
+  const [unidadInput, setUnidadInput] = React.useState(articulo.unidad);
+  const [precioVentaInput, setPrecioVentaInput] = React.useState(
+    String(articulo.precio_venta),
+  );
+  const [controlaStockInput, setControlaStockInput] = React.useState(
+    articulo.controla_stock,
+  );
+  const [esVenta, setEsVenta] = React.useState(
+    (articulo.uso_comercial ?? "ambos") === "venta" ||
+    (articulo.uso_comercial ?? "ambos") === "ambos",
+  );
+  const [esCompra, setEsCompra] = React.useState(
+    (articulo.uso_comercial ?? "ambos") === "compra" ||
+    (articulo.uso_comercial ?? "ambos") === "ambos",
+  );
+  const [trazaInput, setTrazaInput] = React.useState<Enums<"tipo_traza">>(
+    articulo.traza,
+  );
+  const [stockMinInput, setStockMinInput] = React.useState(
+    String(articulo.stock_minimo),
+  );
+  const [descripcionInput, setDescripcionInput] = React.useState(
+    articulo.descripcion ?? "",
+  );
+  const [activoInput, setActivoInput] = React.useState(articulo.activo);
   const [costeInput, setCosteInput] = React.useState(
     String(costeBase?.coste_compra ?? 0),
   );
+  // Logística
+  const [largoCm, setLargoCm] = React.useState(
+    articulo.largo_cm != null ? String(articulo.largo_cm) : "",
+  );
+  const [anchoCm, setAnchoCm] = React.useState(
+    articulo.ancho_cm != null ? String(articulo.ancho_cm) : "",
+  );
+  const [altoCm, setAltoCm] = React.useState(
+    articulo.alto_cm != null ? String(articulo.alto_cm) : "",
+  );
+  const [pesoKg, setPesoKg] = React.useState(
+    articulo.peso_kg != null ? String(articulo.peso_kg) : "",
+  );
+
+  const largoNum = Number(largoCm || 0);
+  const anchoNum = Number(anchoCm || 0);
+  const altoNum = Number(altoCm || 0);
+  const volumenM3 =
+    largoNum > 0 && anchoNum > 0 && altoNum > 0
+      ? (largoNum * anchoNum * altoNum) / 1_000_000
+      : 0;
+
+  // Datos de compra (mínimo 5 filas vacías por defecto)
+  const compraSyncKey = `${articulo.id}:${proveedoresArticulo.map((p) => `${p.id}-${p.proveedor_id}-${p.coste}-${p.coste_envio}`).join(",")}`;
+  const [prevCompraSyncKey, setPrevCompraSyncKey] = React.useState(compraSyncKey);
+  const [compraRows, setCompraRows] = React.useState<EditableCompraRow[]>(() =>
+    buildInitialCompraRows(proveedoresArticulo),
+  );
+  if (compraSyncKey !== prevCompraSyncKey) {
+    setPrevCompraSyncKey(compraSyncKey);
+    setCompraRows(buildInitialCompraRows(proveedoresArticulo));
+  }
+  const provMap = new Map(proveedoresDisponibles.map((p) => [p.id, p]));
 
   // Filas editables del escandallo (mínimo 10 filas vacías por defecto)
   const escSyncKey = `${escandalloActivo?.id ?? "none"}:${lineas.map((l) => `${l.id}-${l.cantidad}-${l.merma_pct}`).join(",")}:${operaciones.map((o) => `${o.id}-${o.tiempo_minutos}-${o.coste_hora}`).join(",")}`;
@@ -195,9 +311,20 @@ export function ArticuloDetalleView({
   }
 
   const compMap = new Map(componentesDisponibles.map((c) => [c.id, c]));
+  const maxCosteProveedores = compraRows.reduce((max, row) => {
+    if (!row.proveedor_id) return max;
+    const val = Number(row.coste || 0);
+    return !Number.isNaN(val) && val > max ? val : max;
+  }, 0);
   const costeActual =
-    costeBase?.coste_escandallo ?? costeBase?.coste_compra ?? 0;
-  const margen = calculateMarginPercent(articulo.precio_venta, costeActual);
+    maxCosteProveedores > 0
+      ? maxCosteProveedores
+      : (costeBase?.coste_escandallo ?? costeBase?.coste_compra ?? 0);
+  const pvpActual = Number(precioVentaInput || 0);
+  const margen = calculateMarginPercent(
+    Number.isNaN(pvpActual) ? articulo.precio_venta : pvpActual,
+    costeActual,
+  );
 
   const totalMateriales = compRows.reduce((acc, row) => {
     if (!row.componente_articulo_id) return acc;
@@ -236,6 +363,45 @@ export function ArticuloDetalleView({
     });
   }
 
+  function startEditVariante(v: Tables<"articulos_variantes">) {
+    setEditingVarId(v.id);
+    setEditVarSku(v.sku);
+    setEditVarNombre(v.nombre);
+    setEditVarPrecio(v.precio_venta != null ? String(v.precio_venta) : "");
+  }
+
+  function handleSaveEditVariante(varianteId: string) {
+    startTransition(async () => {
+      const res = await guardarVariante({
+        id: varianteId,
+        articulo_id: articulo.id,
+        sku: editVarSku,
+        nombre: editVarNombre,
+        precio_venta: editVarPrecio.trim() !== "" ? Number(editVarPrecio) : null,
+        atributos: {},
+      });
+      if (!res.success) toast.error(res.error);
+      else {
+        toast.success("Variante actualizada");
+        setEditingVarId(null);
+      }
+    });
+  }
+
+  function handleDeleteVariante(varianteId: string) {
+    startTransition(async () => {
+      const res = await eliminarVariante({
+        id: varianteId,
+        articulo_id: articulo.id,
+      });
+      if (!res.success) toast.error(res.error);
+      else {
+        toast.success("Variante eliminada");
+        if (editingVarId === varianteId) setEditingVarId(null);
+      }
+    });
+  }
+
   function handleUploadImage(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -262,15 +428,104 @@ export function ArticuloDetalleView({
     });
   }
 
-  function handleSaveCoste(e: React.FormEvent) {
-    e.preventDefault();
+  function handleSaveMaestro(e?: React.FormEvent) {
+    e?.preventDefault();
+    const usoComercial: "compra" | "venta" | "ambos" =
+      esCompra && esVenta ? "ambos" : esCompra ? "compra" : "venta";
     startTransition(async () => {
-      const res = await guardarCosteArticulo({
-        articulo_id: articulo.id,
-        coste_compra: Number(costeInput || 0),
+      const res = await guardarArticulo({
+        id: articulo.id,
+        referencia: referenciaInput,
+        referencia_proveedor: refProveedorInput || null,
+        nombre: nombreInput,
+        descripcion: descripcionInput || null,
+        tipo: tipoInput,
+        uso_comercial: usoComercial,
+        categoria_id: articulo.categoria_id,
+        unidad: unidadInput || "ud",
+        precio_venta: Number(precioVentaInput || 0),
+        ...(puedeVerCostes ? { coste_compra: Number(costeInput || 0) } : {}),
+        iva_id: articulo.iva_id,
+        controla_stock: tipoInput === "servicio" ? false : controlaStockInput,
+        traza: trazaInput,
+        stock_minimo: Number(stockMinInput || 0),
+        largo_cm: largoCm.trim() !== "" ? Number(largoCm) : null,
+        ancho_cm: anchoCm.trim() !== "" ? Number(anchoCm) : null,
+        alto_cm: altoCm.trim() !== "" ? Number(altoCm) : null,
+        peso_kg: pesoKg.trim() !== "" ? Number(pesoKg) : null,
+        activo: activoInput,
       });
       if (!res.success) toast.error(res.error);
-      else toast.success("Coste actualizado");
+      else toast.success("Datos maestros del artículo guardados");
+    });
+  }
+
+  function handleAddCompraRow() {
+    rowSeqRef.current += 1;
+    setCompraRows((prev) => [
+      ...prev,
+      {
+        key: `prov-extra-${rowSeqRef.current}`,
+        proveedor_id: "",
+        referencia_proveedor: "",
+        coste: "0",
+        coste_envio: "0",
+        enlace: "",
+        observaciones: "",
+      },
+    ]);
+  }
+
+  function handleUpdateCompraRow(
+    key: string,
+    patch: Partial<EditableCompraRow>,
+  ) {
+    setCompraRows((prev) =>
+      prev.map((r) => (r.key === key ? { ...r, ...patch } : r)),
+    );
+  }
+
+  function handleClearOrRemoveCompraRow(key: string) {
+    setCompraRows((prev) => {
+      if (prev.length > MIN_COMPRA_ROWS) {
+        return prev.filter((r) => r.key !== key);
+      }
+      return prev.map((r) =>
+        r.key === key
+          ? {
+            key: r.key,
+            proveedor_id: "",
+            referencia_proveedor: "",
+            coste: "0",
+            coste_envio: "0",
+            enlace: "",
+            observaciones: "",
+          }
+          : r,
+      );
+    });
+  }
+
+  function handleGuardarDatosCompra() {
+    const filasValidas = compraRows
+      .filter((r) => Boolean(r.proveedor_id))
+      .map((r) => ({
+        id: r.id,
+        proveedor_id: r.proveedor_id,
+        referencia_proveedor: r.referencia_proveedor || null,
+        coste: Number(r.coste || 0),
+        coste_envio: Number(r.coste_envio || 0),
+        enlace: r.enlace || null,
+        observaciones: r.observaciones || null,
+      }));
+
+    startTransition(async () => {
+      const res = await guardarDatosCompraArticulo({
+        articulo_id: articulo.id,
+        filas: filasValidas,
+      });
+      if (!res.success) toast.error(res.error);
+      else toast.success("Datos de compra guardados");
     });
   }
 
@@ -320,11 +575,11 @@ export function ArticuloDetalleView({
       return prev.map((r) =>
         r.key === key
           ? {
-              key: r.key,
-              componente_articulo_id: "",
-              cantidad: "1",
-              merma_pct: "0",
-            }
+            key: r.key,
+            componente_articulo_id: "",
+            cantidad: "1",
+            merma_pct: "0",
+          }
           : r,
       );
     });
@@ -465,22 +720,23 @@ export function ArticuloDetalleView({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      {/* Barra superior de ventana estilo SAP B1 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
+        <div className="space-y-0.5">
           <Link
             href="/catalogo"
             className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Volver al catálogo
+            Volver a productos
           </Link>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl font-semibold">Datos maestros artículo</h1>
             <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs font-medium">
               {articulo.referencia}
             </span>
-            <h1 className="text-2xl font-semibold">{articulo.nombre}</h1>
-            <StatusBadge status={articulo.activo ? "activo" : "inactivo"} />
+            <StatusBadge status={activoInput ? "activo" : "inactivo"} />
           </div>
         </div>
         {puedeEditar ? (
@@ -496,53 +752,244 @@ export function ArticuloDetalleView({
         ) : null}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Precio de venta
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-semibold tabular-nums">
-              {formatCurrency(articulo.precio_venta)}
-            </p>
-          </CardContent>
-        </Card>
+      {/* Cabecera maestra fija (siempre visible sobre las pestañas, estilo SAP B1) */}
+      <Card>
+        <CardContent className="pt-5">
+          <div className="grid gap-5 lg:grid-cols-[1fr_175px_185px]">
+            {/* Columna izquierda: filas horizontales Etiqueta + Campo */}
+            <div className="space-y-2.5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+                  <Label
+                    htmlFor="sap-ref"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Nº de artículo
+                  </Label>
+                  <Input
+                    id="sap-ref"
+                    value={referenciaInput}
+                    onChange={(e) => setReferenciaInput(e.target.value)}
+                    disabled={!puedeEditar}
+                    className="h-8 bg-orange-50 font-mono text-xs dark:bg-orange-950/30"
+                  />
+                </div>
+                <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+                  <Label
+                    htmlFor="sap-ref-prov"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Ref. proveedor
+                  </Label>
+                  <Input
+                    id="sap-ref-prov"
+                    value={refProveedorInput}
+                    onChange={(e) => setRefProveedorInput(e.target.value)}
+                    disabled={!puedeEditar}
+                    placeholder="—"
+                    className="h-8 font-mono text-xs"
+                  />
+                </div>
+              </div>
 
-        {puedeVerCostes ? (
-          <>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Coste unitario ({costeBase?.coste_escandallo != null ? "escandallo" : "compra"})
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-2xl font-semibold tabular-nums">
-                  {formatCurrency(costeActual)}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Margen teórico
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-2xl font-semibold tabular-nums">
-                  {margen ? `${margen.toFixed(1)} %` : "—"}
-                </p>
-              </CardContent>
-            </Card>
-          </>
-        ) : null}
-      </div>
+              <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+                <Label
+                  htmlFor="sap-nombre"
+                  className="text-xs font-medium text-muted-foreground"
+                >
+                  Nombre
+                </Label>
+                <Input
+                  id="sap-nombre"
+                  value={nombreInput}
+                  onChange={(e) => setNombreInput(e.target.value)}
+                  disabled={!puedeEditar}
+                  className="h-8 text-sm font-medium"
+                />
+              </div>
 
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+                  <Label className="text-xs font-medium text-muted-foreground">
+                    Clase de artículo
+                  </Label>
+                  <Select
+                    value={tipoInput}
+                    onValueChange={(v) =>
+                      v && setTipoInput(v as Enums<"tipo_articulo">)
+                    }
+                    disabled={!puedeEditar}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="compraventa">Compraventa</SelectItem>
+                      <SelectItem value="ensamblado">Ensamblado (BOM)</SelectItem>
+                      <SelectItem value="componente">Componente</SelectItem>
+                      <SelectItem value="servicio">Servicio</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+                  <Label
+                    htmlFor="sap-ud"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Unidad de medida
+                  </Label>
+                  <Input
+                    id="sap-ud"
+                    value={unidadInput}
+                    onChange={(e) => setUnidadInput(e.target.value)}
+                    disabled={!puedeEditar}
+                    className="h-8 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+                  <Label
+                    htmlFor="sap-pvp"
+                    className="whitespace-nowrap text-xs font-medium text-muted-foreground"
+                  >
+                    Precio / ud
+                  </Label>
+                  <div className="flex items-center gap-3">
+                    <div className="relative w-28 shrink-0">
+                      <Input
+                        id="sap-pvp"
+                        type="number"
+                        step="0.0001"
+                        min="0"
+                        value={precioVentaInput}
+                        onChange={(e) => setPrecioVentaInput(e.target.value)}
+                        disabled={!puedeEditar}
+                        className="h-8 pr-6 text-left text-xs font-medium tabular-nums"
+                      />
+                      <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs text-muted-foreground">
+                        €
+                      </span>
+                    </div>
+                    {puedeVerCostes ? (
+                      <div className="ml-auto flex items-center gap-1.5">
+                        <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">
+                          Coste / Margen
+                        </span>
+                        <div className="flex h-8 w-32 shrink-0 items-center justify-between gap-1 rounded-md border bg-muted/30 px-2 text-xs tabular-nums">
+                          <span className="font-medium">
+                            {formatCurrency(costeActual)}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {margen ? `${margen.toFixed(1)}%` : "—"}
+                          </span>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+                <div />
+              </div>
+            </div>
+
+            {/* Columna derecha: checkboxes de uso estilo SAP B1 */}
+            <div className="flex flex-col justify-start gap-3 border-t pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
+              <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium">
+                <Checkbox
+                  checked={tipoInput === "servicio" ? false : controlaStockInput}
+                  disabled={!puedeEditar || tipoInput === "servicio"}
+                  onCheckedChange={(checked) =>
+                    setControlaStockInput(Boolean(checked))
+                  }
+                />
+                <span>Art. inventario</span>
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium">
+                <Checkbox
+                  checked={esVenta}
+                  disabled={!puedeEditar}
+                  onCheckedChange={(checked) => {
+                    const next = Boolean(checked);
+                    if (!next && !esCompra) return;
+                    setEsVenta(next);
+                  }}
+                />
+                <span>Artículo de venta</span>
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium">
+                <Checkbox
+                  checked={esCompra}
+                  disabled={!puedeEditar}
+                  onCheckedChange={(checked) => {
+                    const next = Boolean(checked);
+                    if (!next && !esVenta) return;
+                    setEsCompra(next);
+                  }}
+                />
+                <span>Artículo de compra</span>
+              </label>
+            </div>
+
+            {/* Columna derecha extrema: Imagen del producto */}
+            <div className="flex flex-col items-center justify-between gap-2 border-t pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
+              {imagenUrl ? (
+                <div className="flex h-28 w-full items-center justify-center overflow-hidden rounded-md border bg-muted/20 p-1">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={imagenUrl}
+                    alt={articulo.nombre}
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="flex h-28 w-full flex-col items-center justify-center rounded-md border border-dashed text-muted-foreground">
+                  <ImagePlus className="mb-1 h-5 w-5" />
+                  <span className="text-[11px]">Sin imagen</span>
+                </div>
+              )}
+
+              {puedeEditar ? (
+                <div className="flex w-full items-center gap-1.5">
+                  <label className="flex h-7 flex-1 cursor-pointer items-center justify-center rounded-md border bg-background px-2 text-[11px] font-medium hover:bg-accent">
+                    <span>{imagenUrl ? "Cambiar" : "Subir imagen"}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={isPending}
+                      onChange={handleUploadImage}
+                      className="sr-only"
+                    />
+                  </label>
+                  {imagenUrl ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="h-7 w-7 shrink-0"
+                      title="Eliminar imagen"
+                      disabled={isPending}
+                      onClick={handleDeleteImage}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Pestañas estilo SAP B1 */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList className="w-full justify-start overflow-x-auto">
           <TabsTrigger value="general">General</TabsTrigger>
+          <TabsTrigger value="compras">
+            Datos de compra ({proveedoresArticulo.length})
+          </TabsTrigger>
           <TabsTrigger value="variantes">Variantes ({variantes.length})</TabsTrigger>
           <TabsTrigger value="escandallo">
             Escandallo / BOM ({escandallos.length})
@@ -550,109 +997,450 @@ export function ArticuloDetalleView({
           <TabsTrigger value="donde">Dónde se usa ({dondeSeUsa.length})</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="general" className="grid gap-6 md:grid-cols-2">
+        <TabsContent value="general">
           <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Imagen del producto</CardTitle>
-              <CardDescription>
-                JPG, PNG o WebP (máx. 1 MB) alojada en Supabase Storage (products_images).
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {imagenUrl ? (
-                <div className="overflow-hidden rounded-lg border bg-muted/20">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={imagenUrl}
-                    alt={articulo.nombre}
-                    className="h-48 w-full object-contain"
-                  />
-                </div>
-              ) : (
-                <div className="flex h-40 flex-col items-center justify-center rounded-lg border border-dashed text-muted-foreground">
-                  <ImagePlus className="mb-2 h-6 w-6" />
-                  <span className="text-xs">Sin imagen asignada</span>
-                </div>
-              )}
+            <CardContent className="pt-6">
+              <div className="grid gap-8 md:grid-cols-2">
+                {/* Columna izquierda de General: Trazabilidad, Stock mínimo, Descripción y Estado */}
+                <div className="flex flex-col justify-between space-y-6">
+                  <div className="space-y-5">
+                    <div className="space-y-3">
+                      <p className="border-b pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Trazabilidad e inventario
+                      </p>
+                      <div className="grid grid-cols-[140px_1fr] items-center gap-2">
+                        <Label className="text-xs text-muted-foreground">
+                          Gestionar artículo por
+                        </Label>
+                        <Select
+                          value={trazaInput}
+                          onValueChange={(v) =>
+                            v && setTrazaInput(v as Enums<"tipo_traza">)
+                          }
+                          disabled={!puedeEditar}
+                        >
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="ninguna">Sin trazabilidad</SelectItem>
+                            <SelectItem value="lote">Por lote</SelectItem>
+                            <SelectItem value="serie">Por nº de serie / MAC</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="grid grid-cols-[140px_1fr] items-center gap-2">
+                        <Label
+                          htmlFor="sap-stock-min"
+                          className="text-xs text-muted-foreground"
+                        >
+                          Stock mínimo
+                        </Label>
+                        <Input
+                          id="sap-stock-min"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={stockMinInput}
+                          onChange={(e) => setStockMinInput(e.target.value)}
+                          disabled={!puedeEditar}
+                          className="h-8 text-right text-xs tabular-nums"
+                        />
+                      </div>
+                    </div>
 
-              {puedeEditar ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={isPending}
-                    onChange={handleUploadImage}
-                    className="max-w-xs"
-                  />
-                  {imagenUrl ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isPending}
-                      onClick={handleDeleteImage}
-                    >
-                      <Trash2 className="mr-1.5 h-3.5 w-3.5 text-rose-600" />
-                      Eliminar
-                    </Button>
+                    <div className="space-y-2">
+                      <p className="border-b pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Descripción y notas
+                      </p>
+                      <Textarea
+                        rows={4}
+                        value={descripcionInput}
+                        onChange={(e) => setDescripcionInput(e.target.value)}
+                        disabled={!puedeEditar}
+                        placeholder="Descripción técnica o comercial del artículo..."
+                        className="text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Selector de estado Activo / Inactivo estilo SAP B1 */}
+                  <div className="space-y-2 border-t pt-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Estado del artículo
+                    </p>
+                    <div className="flex items-center gap-6">
+                      <label className="flex cursor-pointer items-center gap-2 text-sm">
+                        <input
+                          type="radio"
+                          name="estado-articulo"
+                          checked={activoInput}
+                          disabled={!puedeEditar}
+                          onChange={() => setActivoInput(true)}
+                          className="accent-primary"
+                        />
+                        <span>Activo</span>
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2 text-sm">
+                        <input
+                          type="radio"
+                          name="estado-articulo"
+                          checked={!activoInput}
+                          disabled={!puedeEditar}
+                          onChange={() => setActivoInput(false)}
+                          className="accent-primary"
+                        />
+                        <span>Inactivo</span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Columna derecha de General: Costes e Imagen */}
+                <div className="space-y-6">
+                  {puedeVerCostes ? (
+                    <div className="space-y-3">
+                      <p className="border-b pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Datos de costes
+                      </p>
+                      <div className="grid grid-cols-[140px_1fr] items-center gap-2">
+                        <Label
+                          htmlFor="coste-upd"
+                          className="text-xs text-muted-foreground"
+                        >
+                          Coste de compra (EUR)
+                        </Label>
+                        <Input
+                          id="coste-upd"
+                          type="number"
+                          step="0.0001"
+                          min="0"
+                          className="h-8 text-right text-xs tabular-nums"
+                          value={costeInput}
+                          onChange={(e) => setCosteInput(e.target.value)}
+                          disabled={!puedeEditar}
+                        />
+                      </div>
+                      {costeBase?.coste_escandallo != null ? (
+                        <div className="grid grid-cols-[140px_1fr] items-center gap-2 text-xs">
+                          <span className="text-muted-foreground">
+                            Coste escandallo
+                          </span>
+                          <span className="text-right font-medium tabular-nums">
+                            {formatCurrency(costeBase.coste_escandallo)}
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
                   ) : null}
+
+                  <div className="space-y-3">
+                    <p className="border-b pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Logística
+                    </p>
+                    <div className="grid grid-cols-[140px_1fr] items-center gap-2">
+                      <Label
+                        htmlFor="sap-largo"
+                        className="text-xs text-muted-foreground"
+                      >
+                        Largo (cm)
+                      </Label>
+                      <Input
+                        id="sap-largo"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0"
+                        value={largoCm}
+                        onChange={(e) => setLargoCm(e.target.value)}
+                        disabled={!puedeEditar}
+                        className="h-8 text-right text-xs tabular-nums"
+                      />
+                    </div>
+                    <div className="grid grid-cols-[140px_1fr] items-center gap-2">
+                      <Label
+                        htmlFor="sap-ancho"
+                        className="text-xs text-muted-foreground"
+                      >
+                        Ancho (cm)
+                      </Label>
+                      <Input
+                        id="sap-ancho"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0"
+                        value={anchoCm}
+                        onChange={(e) => setAnchoCm(e.target.value)}
+                        disabled={!puedeEditar}
+                        className="h-8 text-right text-xs tabular-nums"
+                      />
+                    </div>
+                    <div className="grid grid-cols-[140px_1fr] items-center gap-2">
+                      <Label
+                        htmlFor="sap-alto"
+                        className="text-xs text-muted-foreground"
+                      >
+                        Alto (cm)
+                      </Label>
+                      <Input
+                        id="sap-alto"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0"
+                        value={altoCm}
+                        onChange={(e) => setAltoCm(e.target.value)}
+                        disabled={!puedeEditar}
+                        className="h-8 text-right text-xs tabular-nums"
+                      />
+                    </div>
+                    <div className="grid grid-cols-[140px_1fr] items-center gap-2">
+                      <span className="text-xs text-muted-foreground">
+                        Volumen (m³)
+                      </span>
+                      <div className="flex h-8 items-center justify-end rounded-md border bg-muted/30 px-2.5 text-xs font-medium tabular-nums">
+                        {volumenM3 > 0
+                          ? `${volumenM3.toLocaleString("es-ES", {
+                            minimumFractionDigits: 4,
+                            maximumFractionDigits: 6,
+                          })} m³`
+                          : "—"}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-[140px_1fr] items-center gap-2">
+                      <Label
+                        htmlFor="sap-peso"
+                        className="text-xs text-muted-foreground"
+                      >
+                        Peso (kg)
+                      </Label>
+                      <Input
+                        id="sap-peso"
+                        type="number"
+                        step="0.001"
+                        min="0"
+                        placeholder="0"
+                        value={pesoKg}
+                        onChange={(e) => setPesoKg(e.target.value)}
+                        disabled={!puedeEditar}
+                        className="h-8 text-right text-xs tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="compras">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-base">Datos de compra por proveedor</CardTitle>
+                <CardDescription>
+                  Registra proveedores, sus referencias, precios unitarios, costes de envío y enlaces de compra.
+                </CardDescription>
+              </div>
+              {puedeEditar && puedeVerCostes ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleAddCompraRow}
+                    disabled={isPending}
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    Añadir fila
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleGuardarDatosCompra}
+                    disabled={isPending}
+                  >
+                    <Save className="mr-1.5 h-3.5 w-3.5" />
+                    {isPending ? "Guardando..." : "Guardar compras"}
+                  </Button>
                 </div>
               ) : null}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Propiedades</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Tipo</span>
-                <span className="font-medium capitalize">{articulo.tipo}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Unidad</span>
-                <span>{articulo.unidad}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Trazabilidad</span>
-                <span className="capitalize">{articulo.traza}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Controla stock</span>
-                <span>{articulo.controla_stock ? "Sí" : "No"}</span>
-              </div>
+            <CardContent className="space-y-4">
+              {!puedeVerCostes ? (
+                <p className="text-sm text-muted-foreground">
+                  No tienes permiso para ver costes y datos de compra.
+                </p>
+              ) : (
+                <div className="overflow-x-auto rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-52">Proveedor</TableHead>
+                        <TableHead className="w-40">Referencia</TableHead>
+                        <TableHead className="w-28 text-right">Precio ud</TableHead>
+                        <TableHead className="w-28 text-right">Coste envío</TableHead>
+                        <TableHead className="min-w-44">Enlace</TableHead>
+                        <TableHead className="min-w-48">Observaciones</TableHead>
+                        {puedeEditar ? <TableHead className="w-10" /> : null}
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {compraRows.map((row) => {
+                        const prov = row.proveedor_id
+                          ? provMap.get(row.proveedor_id)
+                          : undefined;
+                        const hasProv = Boolean(row.proveedor_id);
+
+                        return (
+                          <TableRow key={row.key}>
+                            <TableCell className="py-1.5">
+                              {puedeEditar ? (
+                                <Select
+                                  value={row.proveedor_id || "none"}
+                                  onValueChange={(v) =>
+                                    handleUpdateCompraRow(row.key, {
+                                      proveedor_id: !v || v === "none" ? "" : v,
+                                    })
+                                  }
+                                >
+                                  <SelectTrigger className="h-8 text-xs">
+                                    <SelectValue placeholder="Sin seleccionar">
+                                      {prov ? prov.nombre : "Sin seleccionar"}
+                                    </SelectValue>
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="none">Sin seleccionar</SelectItem>
+                                    {proveedoresDisponibles.map((p) => (
+                                      <SelectItem key={p.id} value={p.id}>
+                                        {p.nombre}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              ) : (
+                                <span className="text-sm font-medium">
+                                  {prov?.nombre ?? "—"}
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell className="py-1.5">
+                              <Input
+                                className="h-8 font-mono text-xs"
+                                placeholder="Ref. proveedor"
+                                disabled={!puedeEditar || !hasProv}
+                                value={hasProv ? row.referencia_proveedor : ""}
+                                onChange={(e) =>
+                                  handleUpdateCompraRow(row.key, {
+                                    referencia_proveedor: e.target.value,
+                                  })
+                                }
+                              />
+                            </TableCell>
+                            <TableCell className="py-1.5 text-right">
+                              <Input
+                                type="number"
+                                step="0.0001"
+                                min="0"
+                                disabled={!puedeEditar || !hasProv}
+                                className="h-8 text-right text-xs tabular-nums"
+                                placeholder="—"
+                                value={hasProv ? row.coste : ""}
+                                onChange={(e) =>
+                                  handleUpdateCompraRow(row.key, {
+                                    coste: e.target.value,
+                                  })
+                                }
+                              />
+                            </TableCell>
+                            <TableCell className="py-1.5 text-right">
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                disabled={!puedeEditar || !hasProv}
+                                className="h-8 text-right text-xs tabular-nums"
+                                placeholder="—"
+                                value={hasProv ? row.coste_envio : ""}
+                                onChange={(e) =>
+                                  handleUpdateCompraRow(row.key, {
+                                    coste_envio: e.target.value,
+                                  })
+                                }
+                              />
+                            </TableCell>
+                            <TableCell className="py-1.5">
+                              <div className="flex items-center gap-1">
+                                <Input
+                                  type="url"
+                                  className="h-8 text-xs"
+                                  placeholder="https://..."
+                                  disabled={!puedeEditar || !hasProv}
+                                  value={hasProv ? row.enlace : ""}
+                                  onChange={(e) =>
+                                    handleUpdateCompraRow(row.key, {
+                                      enlace: e.target.value,
+                                    })
+                                  }
+                                />
+                                {hasProv && row.enlace.trim() ? (
+                                  <a
+                                    href={row.enlace.trim()}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    title="Abrir enlace"
+                                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border text-muted-foreground hover:bg-accent hover:text-foreground"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                ) : null}
+                              </div>
+                            </TableCell>
+                            <TableCell className="py-1.5">
+                              <Input
+                                className="h-8 text-xs"
+                                placeholder="Notas, plazo, MOQ..."
+                                disabled={!puedeEditar || !hasProv}
+                                value={hasProv ? row.observaciones : ""}
+                                onChange={(e) =>
+                                  handleUpdateCompraRow(row.key, {
+                                    observaciones: e.target.value,
+                                  })
+                                }
+                              />
+                            </TableCell>
+                            {puedeEditar ? (
+                              <TableCell className="py-1.5 text-right">
+                                {hasProv || compraRows.length > MIN_COMPRA_ROWS ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7"
+                                    title={
+                                      compraRows.length > MIN_COMPRA_ROWS
+                                        ? "Eliminar fila"
+                                        : "Vaciar fila"
+                                    }
+                                    onClick={() =>
+                                      handleClearOrRemoveCompraRow(row.key)
+                                    }
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-rose-600" />
+                                  </Button>
+                                ) : null}
+                              </TableCell>
+                            ) : null}
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
             </CardContent>
           </Card>
-
-          {puedeVerCostes ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Coste de compra</CardTitle>
-                <CardDescription>
-                  Solo visible para roles con permiso de costes (protegido por RLS).
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={handleSaveCoste} className="flex items-end gap-2">
-                  <div className="flex-1 space-y-2">
-                    <Label htmlFor="coste-upd">Coste unitario (EUR)</Label>
-                    <Input
-                      id="coste-upd"
-                      type="number"
-                      step="0.0001"
-                      className="tabular-nums"
-                      value={costeInput}
-                      onChange={(e) => setCosteInput(e.target.value)}
-                    />
-                  </div>
-                  <Button type="submit" disabled={isPending}>
-                    Guardar
-                  </Button>
-                </form>
-              </CardContent>
-            </Card>
-          ) : null}
         </TabsContent>
 
         <TabsContent value="variantes">
@@ -671,18 +1459,110 @@ export function ArticuloDetalleView({
                       <TableHead>SKU</TableHead>
                       <TableHead>Nombre</TableHead>
                       <TableHead>PVP</TableHead>
+                      {puedeEditar ? <TableHead className="w-24 text-right">Acciones</TableHead> : null}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {variantes.map((v) => (
-                      <TableRow key={v.id}>
-                        <TableCell className="font-mono text-xs">{v.sku}</TableCell>
-                        <TableCell className="font-medium">{v.nombre}</TableCell>
-                        <TableCell className="tabular-nums">
-                          {formatCurrency(v.precio_venta ?? articulo.precio_venta)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {variantes.map((v) => {
+                      const isEditing = editingVarId === v.id;
+                      return (
+                        <TableRow key={v.id}>
+                          <TableCell className="font-mono text-xs">
+                            {isEditing ? (
+                              <Input
+                                className="h-8 font-mono text-xs"
+                                value={editVarSku}
+                                onChange={(e) => setEditVarSku(e.target.value)}
+                              />
+                            ) : (
+                              v.sku
+                            )}
+                          </TableCell>
+                          <TableCell className="font-medium">
+                            {isEditing ? (
+                              <Input
+                                className="h-8 text-xs"
+                                value={editVarNombre}
+                                onChange={(e) => setEditVarNombre(e.target.value)}
+                              />
+                            ) : (
+                              v.nombre
+                            )}
+                          </TableCell>
+                          <TableCell className="tabular-nums">
+                            {isEditing ? (
+                              <Input
+                                type="number"
+                                step="0.01"
+                                placeholder="PVP opcional"
+                                className="h-8 w-28 text-xs tabular-nums"
+                                value={editVarPrecio}
+                                onChange={(e) => setEditVarPrecio(e.target.value)}
+                              />
+                            ) : (
+                              formatCurrency(v.precio_venta ?? articulo.precio_venta)
+                            )}
+                          </TableCell>
+                          {puedeEditar ? (
+                            <TableCell className="text-right">
+                              <div className="flex justify-end gap-1">
+                                {isEditing ? (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7"
+                                      title="Guardar variante"
+                                      disabled={isPending}
+                                      onClick={() => handleSaveEditVariante(v.id)}
+                                    >
+                                      <Save className="h-3.5 w-3.5 text-emerald-600" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7"
+                                      title="Cancelar"
+                                      disabled={isPending}
+                                      onClick={() => setEditingVarId(null)}
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7"
+                                      title="Editar variante"
+                                      disabled={isPending}
+                                      onClick={() => startEditVariante(v)}
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7"
+                                      title="Eliminar variante"
+                                      disabled={isPending}
+                                      onClick={() => handleDeleteVariante(v.id)}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                                    </Button>
+                                  </>
+                                )}
+                              </div>
+                            </TableCell>
+                          ) : null}
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               ) : (
@@ -877,48 +1757,15 @@ export function ArticuloDetalleView({
                             <TableRow key={row.key}>
                               <TableCell className="py-1.5">
                                 {puedeEditar ? (
-                                  <Select
-                                    value={row.componente_articulo_id || "none"}
-                                    onValueChange={(v) =>
+                                  <ArticuloCombobox
+                                    value={row.componente_articulo_id}
+                                    options={componentesDisponibles}
+                                    onChange={(v) =>
                                       handleUpdateCompRow(row.key, {
-                                        componente_articulo_id:
-                                          !v || v === "none" ? "" : v,
+                                        componente_articulo_id: v,
                                       })
                                     }
-                                  >
-                                    <SelectTrigger className="h-8 text-xs">
-                                      <SelectValue placeholder="Sin seleccionar">
-                                        {comp ? comp.referencia : "Sin seleccionar"}
-                                      </SelectValue>
-                                    </SelectTrigger>
-                                    <SelectContent
-                                      align="start"
-                                      alignItemWithTrigger={false}
-                                      className="w-[calc(var(--anchor-width)*2)] min-w-[26rem]"
-                                    >
-                                      <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3 border-b bg-muted/40 px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                        <span>Referencia</span>
-                                        <span>Descripción</span>
-                                      </div>
-                                      <SelectItem value="none">
-                                        <span className="text-xs text-muted-foreground">
-                                          Sin seleccionar
-                                        </span>
-                                      </SelectItem>
-                                      {componentesDisponibles.map((c) => (
-                                        <SelectItem key={c.id} value={c.id}>
-                                          <span className="grid w-full min-w-0 grid-cols-[9rem_minmax(0,1fr)] items-center gap-3">
-                                            <span className="truncate font-mono text-xs font-medium">
-                                              {c.referencia}
-                                            </span>
-                                            <span className="truncate text-xs text-muted-foreground">
-                                              {c.nombre}
-                                            </span>
-                                          </span>
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
+                                  />
                                 ) : (
                                   <span className="font-mono text-xs">
                                     {comp?.referencia ?? "—"}
@@ -1238,6 +2085,36 @@ export function ArticuloDetalleView({
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Barra inferior estilo SAP B1 (Guardar / Volver) */}
+      <div className="flex items-center justify-between rounded-lg border bg-card px-4 py-3">
+        <div className="flex items-center gap-2">
+          {puedeEditar ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={isPending}
+              onClick={() => handleSaveMaestro()}
+            >
+              <Save className="mr-1.5 h-4 w-4" />
+              {isPending ? "Guardando..." : "Guardar cambios"}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link href="/catalogo" />}
+          >
+            Cancelar
+          </Button>
+        </div>
+        <span className="text-xs text-muted-foreground">
+          Última actualización:{" "}
+          {new Date(articulo.actualizado_en).toLocaleDateString("es-ES")}
+        </span>
+      </div>
 
       <Dialog
         open={confirmDeleteVersion}

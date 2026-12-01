@@ -3,7 +3,7 @@ export const es = {
   nav: {
     panel: "Panel",
     clientes: "Clientes",
-    catalogo: "Catálogo",
+    catalogo: "Productos",
     ventas: "Ventas",
     compras: "Compras",
     stock: "Stock",

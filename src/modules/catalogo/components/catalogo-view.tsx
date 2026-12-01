@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Copy, Download, Eye, ImagePlus, Plus, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Copy, Download, Eye, ImagePlus, Plus, Upload } from "lucide-react";
 import { toast } from "sonner";
 import type { Tables, Enums } from "@/types/database.types";
 import {
@@ -47,6 +48,14 @@ const TIPO_LABELS: Record<TipoArticulo, string> = {
   servicio: "Servicio",
 };
 
+type UsoComercial = "compra" | "venta" | "ambos";
+
+const USO_COMERCIAL_LABELS: Record<UsoComercial, string> = {
+  compra: "Artículo de compra",
+  venta: "Artículo de venta",
+  ambos: "Ambos",
+};
+
 const TRAZA_LABELS: Record<TipoTraza, string> = {
   ninguna: "Sin trazabilidad",
   lote: "Por lote",
@@ -72,7 +81,64 @@ export function CatalogoView({
   puedeVerCostes,
   puedeCrear,
 }: CatalogoViewProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const tipoFiltro = searchParams.get("tipo") ?? "all";
+  const usoFiltro = searchParams.get("uso") ?? "all";
+  const estadoFiltro = searchParams.get("estado") ?? "all";
+  const sortCol = searchParams.get("sort") ?? "referencia";
+  const sortDir = searchParams.get("dir") === "desc" ? "desc" : "asc";
+
   const [open, setOpen] = React.useState(false);
+
+  function updateFilterParam(key: string, value: string | null) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (!value || value === "all") {
+      params.delete(key);
+    } else {
+      params.set(key, value);
+    }
+    params.set("page", "1");
+    router.replace(`${pathname}?${params.toString()}`);
+  }
+
+  function handleSort(col: "referencia" | "tipo" | "precio_venta" | "activo") {
+    const params = new URLSearchParams(searchParams.toString());
+    if (sortCol === col) {
+      params.set("dir", sortDir === "asc" ? "desc" : "asc");
+    } else {
+      params.set("sort", col);
+      params.set("dir", "asc");
+    }
+    params.set("page", "1");
+    router.replace(`${pathname}?${params.toString()}`);
+  }
+
+  function renderSortHeader(
+    label: string,
+    col: "referencia" | "tipo" | "precio_venta" | "activo",
+  ) {
+    const isActive = sortCol === col;
+    return (
+      <button
+        type="button"
+        onClick={() => handleSort(col)}
+        className="inline-flex items-center gap-1 font-medium hover:text-foreground"
+      >
+        <span>{label}</span>
+        {isActive ? (
+          sortDir === "asc" ? (
+            <ArrowUp className="h-3.5 w-3.5" />
+          ) : (
+            <ArrowDown className="h-3.5 w-3.5" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3.5 w-3.5 opacity-50" />
+        )}
+      </button>
+    );
+  }
   const [openCsv, setOpenCsv] = React.useState(false);
   const [hoveredImg, setHoveredImg] = React.useState<{
     src: string;
@@ -83,8 +149,10 @@ export function CatalogoView({
   const [isPending, startTransition] = React.useTransition();
 
   const [referencia, setReferencia] = React.useState("");
+  const [referenciaProveedor, setReferenciaProveedor] = React.useState("");
   const [nombre, setNombre] = React.useState("");
   const [tipo, setTipo] = React.useState<TipoArticulo>("compraventa");
+  const [usoComercial, setUsoComercial] = React.useState<UsoComercial>("ambos");
   const [unidad, setUnidad] = React.useState("ud");
   const [precioVenta, setPrecioVenta] = React.useState("0");
   const [costeCompra, setCosteCompra] = React.useState("0");
@@ -103,8 +171,10 @@ export function CatalogoView({
     startTransition(async () => {
       const res = await guardarArticulo({
         referencia,
+        referencia_proveedor: referenciaProveedor || null,
         nombre,
         tipo,
+        uso_comercial: usoComercial,
         unidad,
         precio_venta: Number(precioVenta || 0),
         ...(puedeVerCostes ? { coste_compra: Number(costeCompra || 0) } : {}),
@@ -127,6 +197,7 @@ export function CatalogoView({
         toast.success("Artículo creado");
         setOpen(false);
         setReferencia("");
+        setReferenciaProveedor("");
         setNombre("");
         setPrecioVenta("0");
         setCosteCompra("0");
@@ -159,7 +230,7 @@ export function CatalogoView({
   const columns: ColumnDef<ArticuloConCoste, unknown>[] = [
     {
       accessorKey: "referencia",
-      header: "Referencia",
+      header: () => renderSortHeader("Referencia", "referencia"),
       cell: ({ row }) => (
         <Link
           href={`/catalogo/${row.original.id}`}
@@ -167,6 +238,15 @@ export function CatalogoView({
         >
           {row.original.referencia}
         </Link>
+      ),
+    },
+    {
+      accessorKey: "referencia_proveedor",
+      header: "Ref. proveedor",
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-muted-foreground">
+          {row.original.referencia_proveedor || "—"}
+        </span>
       ),
     },
     {
@@ -211,12 +291,21 @@ export function CatalogoView({
     },
     {
       accessorKey: "tipo",
-      header: "Tipo",
+      header: () => renderSortHeader("Tipo", "tipo"),
       cell: ({ row }) => TIPO_LABELS[row.original.tipo],
     },
     {
+      accessorKey: "uso_comercial",
+      header: "Uso",
+      cell: ({ row }) => (
+        <span className="text-xs text-muted-foreground">
+          {USO_COMERCIAL_LABELS[row.original.uso_comercial ?? "ambos"]}
+        </span>
+      ),
+    },
+    {
       accessorKey: "precio_venta",
-      header: "PVP",
+      header: () => renderSortHeader("PVP", "precio_venta"),
       cell: ({ row }) => (
         <span className="font-medium tabular-nums">
           {formatCurrency(row.original.precio_venta)}
@@ -225,32 +314,32 @@ export function CatalogoView({
     },
     ...(puedeVerCostes
       ? [
-          {
-            id: "coste",
-            header: "Coste / Margen",
-            cell: ({ row }: { row: { original: ArticuloConCoste } }) => {
-              const c =
-                row.original.coste?.coste_escandallo ??
-                row.original.coste?.coste_compra ??
-                0;
-              const margin = calculateMarginPercent(row.original.precio_venta, c);
-              return (
-                <div className="tabular-nums">
-                  <span className="text-sm">{formatCurrency(c)}</span>
-                  {margin ? (
-                    <span className="ml-1.5 text-xs text-muted-foreground">
-                      ({margin.toFixed(1)}%)
-                    </span>
-                  ) : null}
-                </div>
-              );
-            },
-          } satisfies ColumnDef<ArticuloConCoste, unknown>,
-        ]
+        {
+          id: "coste",
+          header: "Coste / Margen",
+          cell: ({ row }: { row: { original: ArticuloConCoste } }) => {
+            const c =
+              row.original.coste?.coste_compra && row.original.coste.coste_compra > 0
+                ? row.original.coste.coste_compra
+                : (row.original.coste?.coste_escandallo ?? 0);
+            const margin = calculateMarginPercent(row.original.precio_venta, c);
+            return (
+              <div className="tabular-nums">
+                <span className="text-sm">{formatCurrency(c)}</span>
+                {margin ? (
+                  <span className="ml-1.5 text-xs text-muted-foreground">
+                    ({margin.toFixed(1)}%)
+                  </span>
+                ) : null}
+              </div>
+            );
+          },
+        } satisfies ColumnDef<ArticuloConCoste, unknown>,
+      ]
       : []),
     {
       accessorKey: "activo",
-      header: "Estado",
+      header: () => renderSortHeader("Estado", "activo"),
       cell: ({ row }) => (
         <StatusBadge status={row.original.activo ? "activo" : "inactivo"} />
       ),
@@ -288,7 +377,7 @@ export function CatalogoView({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold">Catálogo y productos</h1>
+          <h1 className="text-xl font-semibold">Productos</h1>
           <p className="text-sm text-muted-foreground">
             Artículos de compraventa, componentes, servicios y dispositivos ensamblados con escandallo.
           </p>
@@ -314,8 +403,60 @@ export function CatalogoView({
         page={page}
         pageSize={pageSize}
         getRowHref={(a) => `/catalogo/${a.id}`}
-        searchPlaceholder="Buscar por referencia o nombre..."
-        emptyTitle="Catálogo vacío"
+        searchPlaceholder="Buscar por referencia, ref. proveedor o nombre..."
+        toolbarExtra={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-36">
+              <Select
+                value={tipoFiltro}
+                onValueChange={(v) => updateFilterParam("tipo", v)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Todos los tipos" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los tipos</SelectItem>
+                  <SelectItem value="compraventa">Compraventa</SelectItem>
+                  <SelectItem value="ensamblado">Ensamblado</SelectItem>
+                  <SelectItem value="componente">Componente</SelectItem>
+                  <SelectItem value="servicio">Servicio</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-40">
+              <Select
+                value={usoFiltro}
+                onValueChange={(v) => updateFilterParam("uso", v)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Todos los usos" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los usos</SelectItem>
+                  <SelectItem value="ambos">Ambos</SelectItem>
+                  <SelectItem value="compra">Artículo de compra</SelectItem>
+                  <SelectItem value="venta">Artículo de venta</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-36">
+              <Select
+                value={estadoFiltro}
+                onValueChange={(v) => updateFilterParam("estado", v)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Todos los estados" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los estados</SelectItem>
+                  <SelectItem value="activo">Activo</SelectItem>
+                  <SelectItem value="inactivo">Inactivo</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        }
+        emptyTitle="Sin productos todavía"
         emptyDescription="Añade tus dispositivos, componentes o servicios para empezar."
         emptyAction={
           puedeCrear ? (
@@ -355,6 +496,18 @@ export function CatalogoView({
               />
             </div>
             <div className="space-y-2">
+              <Label htmlFor="art-ref-prov">Referencia proveedor</Label>
+              <Input
+                id="art-ref-prov"
+                value={referenciaProveedor}
+                onChange={(e) => setReferenciaProveedor(e.target.value)}
+                placeholder="PROV-TH-2026"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
               <Label>Tipo</Label>
               <Select value={tipo} onValueChange={(v) => v && setTipo(v as TipoArticulo)}>
                 <SelectTrigger className="w-full">
@@ -365,6 +518,22 @@ export function CatalogoView({
                   <SelectItem value="ensamblado">Ensamblado (con escandallo)</SelectItem>
                   <SelectItem value="componente">Materia prima / Componente</SelectItem>
                   <SelectItem value="servicio">Servicio</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Uso comercial</Label>
+              <Select
+                value={usoComercial}
+                onValueChange={(v) => v && setUsoComercial(v as UsoComercial)}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue>{USO_COMERCIAL_LABELS[usoComercial]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ambos">Ambos</SelectItem>
+                  <SelectItem value="compra">Artículo de compra</SelectItem>
+                  <SelectItem value="venta">Artículo de venta</SelectItem>
                 </SelectContent>
               </Select>
             </div>

@@ -6,7 +6,15 @@ import { CatalogoView } from "@/modules/catalogo/components/catalogo-view";
 export default async function CatalogoPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; tipo?: string; page?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    tipo?: string;
+    uso?: string;
+    estado?: string;
+    sort?: string;
+    dir?: string;
+    page?: string;
+  }>;
 }) {
   const ctx = await requireContexto();
   if (!hasPermission(ctx, "catalogo", "ver")) {
@@ -18,6 +26,10 @@ export default async function CatalogoPage({
   const data = await listarArticulos(ctx, {
     q: sp.q,
     tipo: sp.tipo,
+    uso: sp.uso,
+    estado: sp.estado,
+    sort: sp.sort,
+    dir: sp.dir,
     page,
   });
 

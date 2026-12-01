@@ -1,10 +1,20 @@
 import "server-only";
+import type { Tables } from "@/types/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { hasPermission, type AppContext } from "@/lib/auth/context";
 
 export async function listarArticulos(
   ctx: AppContext,
-  params: { q?: string; tipo?: string; page?: number; pageSize?: number },
+  params: {
+    q?: string;
+    tipo?: string;
+    uso?: string;
+    estado?: string;
+    sort?: string;
+    dir?: string;
+    page?: number;
+    pageSize?: number;
+  },
 ) {
   const supabase = await createClient();
   const page = Math.max(1, params.page ?? 1);
@@ -13,17 +23,28 @@ export async function listarArticulos(
   const to = from + pageSize - 1;
   const puedeVerCostes = hasPermission(ctx, "catalogo", "ver_costes");
 
+  const SORT_COLUMNS: Record<string, string> = {
+    referencia: "referencia",
+    tipo: "tipo",
+    precio_venta: "precio_venta",
+    activo: "activo",
+  };
+  const sortCol = (params.sort && SORT_COLUMNS[params.sort]) || "referencia";
+  const ascending = params.dir !== "desc";
+
   let query = supabase
     .from("articulos")
     .select("*", { count: "exact" })
     .eq("organizacion_id", ctx.organizacion.id)
     .is("eliminado_en", null)
-    .order("referencia", { ascending: true })
+    .order(sortCol, { ascending })
     .range(from, to);
 
   if (params.q?.trim()) {
     const term = `%${params.q.trim()}%`;
-    query = query.or(`referencia.ilike.${term},nombre.ilike.${term}`);
+    query = query.or(
+      `referencia.ilike.${term},referencia_proveedor.ilike.${term},nombre.ilike.${term}`,
+    );
   }
   if (
     params.tipo &&
@@ -34,8 +55,16 @@ export async function listarArticulos(
       params.tipo as "compraventa" | "ensamblado" | "componente" | "servicio",
     );
   }
+  if (params.uso && ["compra", "venta", "ambos"].includes(params.uso)) {
+    query = query.eq("uso_comercial", params.uso as "compra" | "venta" | "ambos");
+  }
+  if (params.estado === "activo") {
+    query = query.eq("activo", true);
+  } else if (params.estado === "inactivo") {
+    query = query.eq("activo", false);
+  }
 
-  const [artRes, catRes, ivaRes, costesRes] = await Promise.all([
+  const [artRes, catRes, ivaRes, costesRes, provCostesRes] = await Promise.all([
     query,
     supabase
       .from("categorias")
@@ -57,9 +86,23 @@ export async function listarArticulos(
           .is("variante_id", null)
           .is("eliminado_en", null)
       : Promise.resolve({ data: [], error: null }),
+    puedeVerCostes
+      ? supabase
+          .from("articulos_proveedores")
+          .select("articulo_id, coste")
+          .eq("organizacion_id", ctx.organizacion.id)
+          .is("eliminado_en", null)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   if (artRes.error) throw new Error(artRes.error.message);
+
+  const maxProvCosteMap = new Map<string, number>();
+  for (const p of provCostesRes.data ?? []) {
+    const val = Number(p.coste || 0);
+    const prev = maxProvCosteMap.get(p.articulo_id) ?? 0;
+    if (val > prev) maxProvCosteMap.set(p.articulo_id, val);
+  }
 
   const costesMap = new Map(
     (costesRes.data ?? []).map((c) => [c.articulo_id, c]),
@@ -81,11 +124,34 @@ export async function listarArticulos(
   }
 
   return {
-    items: itemsRaw.map((a) => ({
-      ...a,
-      coste: costesMap.get(a.id) ?? null,
-      imagenUrl: a.imagen_path ? (urlByPath.get(a.imagen_path) ?? null) : null,
-    })),
+    items: itemsRaw.map((a) => {
+      const baseCoste: Tables<"articulos_costes"> | null =
+        costesMap.get(a.id) ?? null;
+      const maxProvCoste = maxProvCosteMap.get(a.id);
+      const costeEfectivo: Tables<"articulos_costes"> | null =
+        maxProvCoste !== undefined && maxProvCoste > 0
+          ? baseCoste
+            ? { ...baseCoste, coste_compra: maxProvCoste }
+            : {
+                id: `prov-${a.id}`,
+                organizacion_id: ctx.organizacion.id,
+                articulo_id: a.id,
+                variante_id: null,
+                coste_compra: maxProvCoste,
+                coste_medio: 0,
+                coste_escandallo: null,
+                creado_en: a.creado_en,
+                actualizado_en: a.actualizado_en,
+                creado_por: null,
+                eliminado_en: null,
+              }
+          : baseCoste;
+      return {
+        ...a,
+        coste: costeEfectivo,
+        imagenUrl: a.imagen_path ? (urlByPath.get(a.imagen_path) ?? null) : null,
+      };
+    }),
     total: artRes.count ?? 0,
     page,
     pageSize,
@@ -103,51 +169,75 @@ export async function obtenerArticuloDetalle(
   const supabase = await createClient();
   const puedeVerCostes = hasPermission(ctx, "catalogo", "ver_costes");
 
-  const [artRes, varRes, escRes, todosArtRes, dondeRes, costesRes, todosCostesRes] =
-    await Promise.all([
-      supabase
-        .from("articulos")
-        .select("*")
-        .eq("id", articuloId)
-        .eq("organizacion_id", ctx.organizacion.id)
-        .is("eliminado_en", null)
-        .maybeSingle(),
-      supabase
-        .from("articulos_variantes")
-        .select("*")
-        .eq("articulo_id", articuloId)
-        .is("eliminado_en", null)
-        .order("sku", { ascending: true }),
-      supabase
-        .from("escandallos")
-        .select("*")
-        .eq("articulo_id", articuloId)
-        .is("eliminado_en", null)
-        .order("version", { ascending: false }),
-      supabase
-        .from("articulos")
-        .select("id, referencia, nombre, descripcion, tipo, unidad")
-        .eq("organizacion_id", ctx.organizacion.id)
-        .neq("id", articuloId)
-        .is("eliminado_en", null)
-        .order("referencia", { ascending: true }),
-      supabase.rpc("fn_donde_se_usa", { p_articulo_id: articuloId }),
-      puedeVerCostes
-        ? supabase
-            .from("articulos_costes")
-            .select("*")
-            .eq("articulo_id", articuloId)
-            .is("eliminado_en", null)
-        : Promise.resolve({ data: [], error: null }),
-      puedeVerCostes
-        ? supabase
-            .from("articulos_costes")
-            .select("articulo_id, coste_compra, coste_escandallo")
-            .eq("organizacion_id", ctx.organizacion.id)
-            .is("variante_id", null)
-            .is("eliminado_en", null)
-        : Promise.resolve({ data: [], error: null }),
-    ]);
+  const [
+    artRes,
+    varRes,
+    escRes,
+    todosArtRes,
+    dondeRes,
+    costesRes,
+    todosCostesRes,
+    artProvsRes,
+    provsRes,
+  ] = await Promise.all([
+    supabase
+      .from("articulos")
+      .select("*")
+      .eq("id", articuloId)
+      .eq("organizacion_id", ctx.organizacion.id)
+      .is("eliminado_en", null)
+      .maybeSingle(),
+    supabase
+      .from("articulos_variantes")
+      .select("*")
+      .eq("articulo_id", articuloId)
+      .is("eliminado_en", null)
+      .order("sku", { ascending: true }),
+    supabase
+      .from("escandallos")
+      .select("*")
+      .eq("articulo_id", articuloId)
+      .is("eliminado_en", null)
+      .order("version", { ascending: false }),
+    supabase
+      .from("articulos")
+      .select("id, referencia, nombre, descripcion, tipo, unidad")
+      .eq("organizacion_id", ctx.organizacion.id)
+      .neq("id", articuloId)
+      .is("eliminado_en", null)
+      .order("referencia", { ascending: true }),
+    supabase.rpc("fn_donde_se_usa", { p_articulo_id: articuloId }),
+    puedeVerCostes
+      ? supabase
+          .from("articulos_costes")
+          .select("*")
+          .eq("articulo_id", articuloId)
+          .is("eliminado_en", null)
+      : Promise.resolve({ data: [], error: null }),
+    puedeVerCostes
+      ? supabase
+          .from("articulos_costes")
+          .select("articulo_id, coste_compra, coste_escandallo")
+          .eq("organizacion_id", ctx.organizacion.id)
+          .is("variante_id", null)
+          .is("eliminado_en", null)
+      : Promise.resolve({ data: [], error: null }),
+    puedeVerCostes
+      ? supabase
+          .from("articulos_proveedores")
+          .select("*")
+          .eq("articulo_id", articuloId)
+          .eq("organizacion_id", ctx.organizacion.id)
+          .is("eliminado_en", null)
+          .order("creado_en", { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    supabase
+      .from("proveedores")
+      .select("id, nombre")
+      .eq("organizacion_id", ctx.organizacion.id)
+      .is("eliminado_en", null)
+      .order("nombre", { ascending: true }),
+  ]);
 
   if (!artRes.data) return null;
 
@@ -236,6 +326,8 @@ export async function obtenerArticuloDetalle(
     operaciones,
     explosion,
     dondeSeUsa: dondeRes.data ?? [],
+    proveedoresArticulo: artProvsRes.data ?? [],
+    proveedoresDisponibles: provsRes.data ?? [],
     componentesDisponibles: (todosArtRes.data ?? []).map((a) => ({
       ...a,
       coste_compra: costePorArticulo.get(a.id) ?? 0,
