@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/table";
 import { StatusBadge } from "@/components/layout/status-badge";
 import { getClausulaPorTipo, getPieLegalEfectivo } from "@/lib/constants/legal-texts";
+import { calculateMarginPercent } from "@/lib/math/bom";
 import { formatCurrency } from "@/lib/math/money";
 import {
   convertirDocumento,
@@ -59,7 +60,15 @@ interface DocumentoEditorViewProps {
   cliente: { id: string; nombre: string; nif: string | null; email: string | null } | null;
   emisor: Tables<"emisores"> | null;
   emisorLogoUrl?: string | null;
-  articulos: { id: string; referencia: string; nombre: string; precio_venta: number; unidad: string }[];
+  articulos: {
+    id: string;
+    referencia: string;
+    nombre: string;
+    precio_venta: number;
+    unidad: string;
+    coste_unitario?: number;
+  }[];
+  puedeVerCostes?: boolean;
   puedeEmitir: boolean;
   puedeBorrar: boolean;
 }
@@ -116,6 +125,7 @@ export function DocumentoEditorView({
   emisor,
   emisorLogoUrl,
   articulos,
+  puedeVerCostes,
   puedeEmitir,
   puedeBorrar,
 }: DocumentoEditorViewProps) {
@@ -128,8 +138,12 @@ export function DocumentoEditorView({
     documento.tipo === "rectificativa" ||
     documento.tipo === "simplificada";
   const inmutable = esFactura && (documento.estado === "emitida" || documento.estado === "anulada");
+  const mostrarCostes = documento.tipo === "presupuesto" && Boolean(puedeVerCostes);
 
-  const artMap = new Map(articulos.map((a) => [a.id, a]));
+  const artMap = React.useMemo(
+    () => new Map(articulos.map((a) => [a.id, a])),
+    [articulos],
+  );
   const docSyncKey = `${documento.id}:${lineas.map((l) => `${l.id}-${l.cantidad}-${l.precio_unitario}-${l.descuento_pct}-${l.iva_pct}`).join(",")}`;
   const [prevDocSyncKey, setPrevDocSyncKey] = React.useState(docSyncKey);
   const [rows, setRows] = React.useState<EditableDocRow[]>(() =>
@@ -141,6 +155,31 @@ export function DocumentoEditorView({
     setPrevDocSyncKey(docSyncKey);
     setRows(buildInitialDocRows(lineas));
   }
+
+  // Cálculo en vivo de coste total y margen global para presupuestos (solo pantalla, no PDF)
+  const resumenCostes = React.useMemo(() => {
+    if (!mostrarCostes) return { totalCoste: 0, baseTotal: 0, margenPct: null as number | null };
+    let totalCoste = 0;
+    let baseTotal = 0;
+    for (const r of rows) {
+      const hasContent = Boolean(r.articulo_id) || r.descripcion.trim().length > 0;
+      if (!hasContent) continue;
+      const cantNum = Number(r.cantidad || 0);
+      const precioNum = Number(r.precio_unitario || 0);
+      const dtoNum = Number(r.descuento_pct || 0);
+      if (Number.isNaN(cantNum) || Number.isNaN(precioNum) || Number.isNaN(dtoNum)) continue;
+      baseTotal += cantNum * precioNum * (1 - dtoNum / 100);
+      const art = r.articulo_id ? artMap.get(r.articulo_id) : undefined;
+      const costeUnit = art?.coste_unitario ?? 0;
+      totalCoste += costeUnit * cantNum;
+    }
+    const margenDec = calculateMarginPercent(baseTotal, totalCoste);
+    return {
+      totalCoste,
+      baseTotal,
+      margenPct: margenDec ? margenDec.toNumber() : null,
+    };
+  }, [mostrarCostes, rows, artMap]);
 
   function handleSelectArticuloRow(key: string, id: string | null) {
     if (!id || id === "none") {
@@ -477,6 +516,11 @@ export function DocumentoEditorView({
                       <TableHead className="w-24 text-right">Descuento</TableHead>
                       <TableHead className="w-20 text-right">IVA</TableHead>
                       <TableHead className="w-28 text-right">Base</TableHead>
+                      {mostrarCostes ? (
+                        <TableHead className="w-32 text-right italic text-slate-400 dark:text-slate-500">
+                          Coste
+                        </TableHead>
+                      ) : null}
                       {!inmutable ? <TableHead className="w-10" /> : null}
                     </TableRow>
                   </TableHeader>
@@ -650,6 +694,33 @@ export function DocumentoEditorView({
                               <TableCell className="py-1.5 text-right text-sm font-medium tabular-nums">
                                 {hasContent ? formatCurrency(baseCalc) : "—"}
                               </TableCell>
+                              {mostrarCostes ? (
+                                <TableCell className="py-1.5 text-right text-xs italic text-slate-400 tabular-nums dark:text-slate-500">
+                                  {hasContent && art && (art.coste_unitario ?? 0) > 0 ? (
+                                    (() => {
+                                      const costeLinea =
+                                        (art.coste_unitario ?? 0) *
+                                        (Number.isNaN(cantNum) ? 0 : cantNum);
+                                      const margenLinea = calculateMarginPercent(
+                                        baseCalc,
+                                        costeLinea,
+                                      );
+                                      return (
+                                        <div>
+                                          <span>{formatCurrency(costeLinea)}</span>
+                                          {margenLinea ? (
+                                            <span className="ml-1">
+                                              ({margenLinea.toFixed(1)}%)
+                                            </span>
+                                          ) : null}
+                                        </div>
+                                      );
+                                    })()
+                                  ) : (
+                                    "—"
+                                  )}
+                                </TableCell>
+                              ) : null}
                               <TableCell className="py-1.5 text-right">
                                 {hasContent || rows.length > MIN_DOC_ROWS ? (
                                   <Button
@@ -786,6 +857,23 @@ export function DocumentoEditorView({
                 <span>Total</span>
                 <span>{formatCurrency(documento.total)}</span>
               </div>
+
+              {mostrarCostes ? (
+                <div className="mt-3 space-y-1 border-t pt-3 text-xs italic text-slate-400 dark:text-slate-500">
+                  <div className="flex justify-between">
+                    <span>Coste total</span>
+                    <span>{formatCurrency(resumenCostes.totalCoste)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Margen</span>
+                    <span>
+                      {resumenCostes.margenPct !== null
+                        ? `${resumenCostes.margenPct.toFixed(1)} %`
+                        : "—"}
+                    </span>
+                  </div>
+                </div>
+              ) : null}
 
               {impuestos.length > 0 ? (
                 <div className="mt-4 space-y-1 border-t pt-3 text-xs text-muted-foreground">

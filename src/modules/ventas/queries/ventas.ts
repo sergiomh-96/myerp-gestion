@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import type { AppContext } from "@/lib/auth/context";
+import { hasPermission, type AppContext } from "@/lib/auth/context";
 import type { Enums } from "@/types/database.types";
 
 export async function listarDocumentosVenta(
@@ -107,7 +107,10 @@ export async function obtenerDocumentoDetalle(ctx: AppContext, id: string) {
 
   if (!docRes.data) return null;
 
-  const [clienteRes, emisorRes] = await Promise.all([
+  const puedeVerCostes = hasPermission(ctx, "catalogo", "ver_costes");
+  const cargarCostes = puedeVerCostes && docRes.data.tipo === "presupuesto";
+
+  const [clienteRes, emisorRes, costesRes, provCostesRes] = await Promise.all([
     docRes.data.cliente_id
       ? supabase
           .from("clientes")
@@ -120,7 +123,38 @@ export async function obtenerDocumentoDetalle(ctx: AppContext, id: string) {
       .select("*")
       .eq("id", docRes.data.emisor_id)
       .maybeSingle(),
+    cargarCostes
+      ? supabase
+          .from("articulos_costes")
+          .select("articulo_id, coste_compra, coste_escandallo")
+          .eq("organizacion_id", ctx.organizacion.id)
+          .is("variante_id", null)
+          .is("eliminado_en", null)
+      : Promise.resolve({ data: [] }),
+    cargarCostes
+      ? supabase
+          .from("articulos_proveedores")
+          .select("articulo_id, coste")
+          .eq("organizacion_id", ctx.organizacion.id)
+          .is("eliminado_en", null)
+      : Promise.resolve({ data: [] }),
   ]);
+
+  const costePorArticulo = new Map<string, number>();
+  for (const c of costesRes.data ?? []) {
+    const val =
+      c.coste_compra && c.coste_compra > 0
+        ? Number(c.coste_compra)
+        : Number(c.coste_escandallo ?? 0);
+    costePorArticulo.set(c.articulo_id, val);
+  }
+  for (const p of provCostesRes.data ?? []) {
+    const val = Number(p.coste || 0);
+    if (val > 0) {
+      const prev = costePorArticulo.get(p.articulo_id) ?? 0;
+      if (val > prev) costePorArticulo.set(p.articulo_id, val);
+    }
+  }
 
   let emisorLogoUrl: string | null = null;
   if (emisorRes.data?.logo_path) {
@@ -138,6 +172,10 @@ export async function obtenerDocumentoDetalle(ctx: AppContext, id: string) {
     cliente: clienteRes.data ?? null,
     emisor: emisorRes.data ?? null,
     emisorLogoUrl,
-    articulos: artRes.data ?? [],
+    articulos: (artRes.data ?? []).map((a) => ({
+      ...a,
+      coste_unitario: cargarCostes ? (costePorArticulo.get(a.id) ?? 0) : undefined,
+    })),
+    puedeVerCostes,
   };
 }
