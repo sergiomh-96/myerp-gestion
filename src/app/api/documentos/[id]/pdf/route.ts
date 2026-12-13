@@ -38,6 +38,10 @@ export async function GET(
     detalle.documento.codigo_formateado ??
     `BORRADOR-${detalle.documento.id.slice(0, 8)}`;
 
+  const refByArtId = new Map(
+    detalle.articulos.map((a) => [a.id, a.referencia]),
+  );
+
   const buffer = await renderToBuffer(
     renderDocumentoPdf({
       tipo: detalle.documento.tipo,
@@ -45,7 +49,12 @@ export async function GET(
       fecha: detalle.documento.fecha_emision,
       emisor: detalle.emisor,
       cliente: detalle.cliente,
-      lineas: detalle.lineas,
+      lineas: detalle.lineas.map((l) => ({
+        ...l,
+        referencia:
+          l.referencia?.trim() ||
+          (l.articulo_id ? (refByArtId.get(l.articulo_id) ?? null) : null),
+      })),
       totales: detalle.documento,
       clausulaTipo: getClausulaPorTipo(
         detalle.emisor.clausulas_documentos,

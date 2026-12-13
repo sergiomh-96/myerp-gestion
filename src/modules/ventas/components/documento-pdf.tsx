@@ -33,6 +33,32 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", paddingVertical: 5, borderBottomWidth: 0.5, borderBottomColor: "#e2e8f0" },
   colDesc: { flex: 4 },
   colNum: { flex: 1.2, textAlign: "right" },
+  presHeader: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    borderBottomWidth: 1,
+    borderBottomColor: "#cbd5e1",
+    paddingBottom: 6,
+    marginBottom: 6,
+    fontWeight: "bold",
+    fontSize: 8.5,
+    gap: 4,
+  },
+  presRow: {
+    flexDirection: "row",
+    paddingVertical: 5,
+    borderBottomWidth: 0.5,
+    borderBottomColor: "#e2e8f0",
+    fontSize: 8.5,
+    gap: 4,
+  },
+  presColRef: { flex: 2.15 },
+  presColDesc: { flex: 2.65 },
+  presColCant: { flex: 0.55, textAlign: "right" },
+  presColPrecio: { flex: 1.0, textAlign: "right" },
+  presColDto: { flex: 0.6, textAlign: "right" },
+  presColNetoUd: { flex: 1.05, textAlign: "right" },
+  presColNetoTot: { flex: 1.15, textAlign: "right" },
   totals: { marginTop: 18, alignSelf: "flex-end", width: 220, gap: 4 },
   totalRow: { flexDirection: "row", justifyContent: "space-between" },
   grandTotal: {
@@ -75,7 +101,15 @@ export interface DocumentoPdfProps {
   fecha: string;
   emisor: { nombre_fiscal: string; nif: string; direccion?: string | null; iban?: string | null; pie_legal?: string | null };
   cliente: { nombre: string; nif?: string | null; email?: string | null; telefono?: string | null } | null;
-  lineas: { descripcion: string; cantidad: number; precio_unitario: number; descuento_pct: number; iva_pct: number; base_linea: number }[];
+  lineas: {
+    referencia?: string | null;
+    descripcion: string;
+    cantidad: number;
+    precio_unitario: number;
+    descuento_pct: number;
+    iva_pct: number;
+    base_linea: number;
+  }[];
   totales: { base_imponible: number; total_iva: number; total_recargo: number; total_irpf: number; total: number };
   clausulaTipo?: string | null;
   pieLegal?: string | null;
@@ -139,25 +173,65 @@ export function DocumentoPdf({
           </View>
         </View>
 
-        <View style={styles.tableHeader}>
-          <Text style={styles.colDesc}>Descripción</Text>
-          <Text style={styles.colNum}>Cant.</Text>
-          <Text style={styles.colNum}>Precio</Text>
-          <Text style={styles.colNum}>Dto.</Text>
-          <Text style={styles.colNum}>IVA</Text>
-          <Text style={styles.colNum}>Base</Text>
-        </View>
+        {tipo === "presupuesto" ? (
+          <>
+            <View style={styles.presHeader}>
+              <Text style={styles.presColRef}>Referencia</Text>
+              <Text style={styles.presColDesc}>Descripción</Text>
+              <Text style={styles.presColCant}>Cant.</Text>
+              <Text style={styles.presColPrecio}>Base</Text>
+              <Text style={styles.presColDto}>Dto.</Text>
+              <Text style={styles.presColNetoUd}>Neto Ud.</Text>
+              <Text style={styles.presColNetoTot}>Neto Total</Text>
+            </View>
 
-        {lineas.map((l, i) => (
-          <View key={i} style={styles.row}>
-            <Text style={styles.colDesc}>{l.descripcion}</Text>
-            <Text style={styles.colNum}>{l.cantidad}</Text>
-            <Text style={styles.colNum}>{formatCurrency(l.precio_unitario)}</Text>
-            <Text style={styles.colNum}>{l.descuento_pct}%</Text>
-            <Text style={styles.colNum}>{l.iva_pct}%</Text>
-            <Text style={styles.colNum}>{formatCurrency(l.base_linea)}</Text>
-          </View>
-        ))}
+            {lineas.map((l, i) => {
+              const precioNetoUnitario =
+                l.precio_unitario * (1 - (l.descuento_pct || 0) / 100);
+              return (
+                <View key={i} style={styles.presRow}>
+                  <Text style={[styles.presColRef, { fontSize: 7.5 }]}>
+                    {l.referencia ?? "—"}
+                  </Text>
+                  <Text style={styles.presColDesc}>{l.descripcion}</Text>
+                  <Text style={styles.presColCant}>{l.cantidad}</Text>
+                  <Text style={styles.presColPrecio}>
+                    {formatCurrency(l.precio_unitario)}
+                  </Text>
+                  <Text style={styles.presColDto}>{l.descuento_pct}%</Text>
+                  <Text style={styles.presColNetoUd}>
+                    {formatCurrency(precioNetoUnitario)}
+                  </Text>
+                  <Text style={styles.presColNetoTot}>
+                    {formatCurrency(l.base_linea)}
+                  </Text>
+                </View>
+              );
+            })}
+          </>
+        ) : (
+          <>
+            <View style={styles.tableHeader}>
+              <Text style={styles.colDesc}>Descripción</Text>
+              <Text style={styles.colNum}>Cant.</Text>
+              <Text style={styles.colNum}>Precio</Text>
+              <Text style={styles.colNum}>Dto.</Text>
+              <Text style={styles.colNum}>IVA</Text>
+              <Text style={styles.colNum}>Base</Text>
+            </View>
+
+            {lineas.map((l, i) => (
+              <View key={i} style={styles.row}>
+                <Text style={styles.colDesc}>{l.descripcion}</Text>
+                <Text style={styles.colNum}>{l.cantidad}</Text>
+                <Text style={styles.colNum}>{formatCurrency(l.precio_unitario)}</Text>
+                <Text style={styles.colNum}>{l.descuento_pct}%</Text>
+                <Text style={styles.colNum}>{l.iva_pct}%</Text>
+                <Text style={styles.colNum}>{formatCurrency(l.base_linea)}</Text>
+              </View>
+            ))}
+          </>
+        )}
 
         <View style={styles.totals}>
           <View style={styles.totalRow}>

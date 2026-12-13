@@ -1586,6 +1586,7 @@ export type Database = {
           documento_id: string;
           partida_id: string | null;
           articulo_id: string | null;
+          referencia: string | null;
           variante_id: string | null;
           descripcion: string;
           es_texto: boolean;
@@ -1612,6 +1613,7 @@ export type Database = {
           documento_id: string;
           partida_id?: string | null;
           articulo_id?: string | null;
+          referencia?: string | null;
           variante_id?: string | null;
           descripcion: string;
           es_texto?: boolean;
@@ -1626,6 +1628,7 @@ export type Database = {
         };
         Update: {
           articulo_id?: string | null;
+          referencia?: string | null;
           descripcion?: string;
           es_texto?: boolean;
           es_opcional?: boolean;

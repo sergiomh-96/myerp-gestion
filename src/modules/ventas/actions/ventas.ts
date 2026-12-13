@@ -166,6 +166,7 @@ const guardarLineasDocumentoSchema = z.object({
     z.object({
       id: z.string().trim().min(1).optional(),
       articulo_id: z.string().trim().min(1).optional().nullable(),
+      referencia: z.string().trim().optional().nullable(),
       descripcion: z.string().trim().min(1, "Descripción obligatoria"),
       cantidad: z.coerce.number().positive("Cantidad mayor que 0"),
       unidad: z.string().trim().min(1).default("ud"),
@@ -214,6 +215,7 @@ export const guardarLineasDocumento = createAction({
           .from("documento_lineas")
           .update({
             articulo_id: l.articulo_id || null,
+            referencia: l.referencia || null,
             descripcion: l.descripcion,
             cantidad: l.cantidad,
             unidad: l.unidad,
@@ -232,6 +234,7 @@ export const guardarLineasDocumento = createAction({
           organizacion_id: ctx.organizacion.id,
           documento_id: input.documento_id,
           articulo_id: l.articulo_id || null,
+          referencia: l.referencia || null,
           descripcion: l.descripcion,
           cantidad: l.cantidad,
           unidad: l.unidad,

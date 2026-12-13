@@ -140,20 +140,27 @@ export async function obtenerDocumentoDetalle(ctx: AppContext, id: string) {
       : Promise.resolve({ data: [] }),
   ]);
 
-  const costePorArticulo = new Map<string, number>();
+  const baseCosteMap = new Map<string, number>();
   for (const c of costesRes.data ?? []) {
     const val =
-      c.coste_compra && c.coste_compra > 0
-        ? Number(c.coste_compra)
-        : Number(c.coste_escandallo ?? 0);
-    costePorArticulo.set(c.articulo_id, val);
+      c.coste_escandallo != null
+        ? Number(c.coste_escandallo)
+        : Number(c.coste_compra ?? 0);
+    baseCosteMap.set(c.articulo_id, val);
   }
+  const maxProvCosteMap = new Map<string, number>();
   for (const p of provCostesRes.data ?? []) {
     const val = Number(p.coste || 0);
     if (val > 0) {
-      const prev = costePorArticulo.get(p.articulo_id) ?? 0;
-      if (val > prev) costePorArticulo.set(p.articulo_id, val);
+      const prev = maxProvCosteMap.get(p.articulo_id) ?? 0;
+      if (val > prev) maxProvCosteMap.set(p.articulo_id, val);
     }
+  }
+  const costePorArticulo = new Map<string, number>();
+  for (const a of artRes.data ?? []) {
+    const maxProv = maxProvCosteMap.get(a.id) ?? 0;
+    const efectivo = maxProv > 0 ? maxProv : (baseCosteMap.get(a.id) ?? 0);
+    costePorArticulo.set(a.id, efectivo);
   }
 
   let emisorLogoUrl: string | null = null;

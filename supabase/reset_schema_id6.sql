@@ -4740,3 +4740,10 @@ drop policy if exists prov_contactos_delete on public.proveedores_contactos;
 create policy prov_contactos_delete on public.proveedores_contactos
   for delete to authenticated
   using (public.fn_tiene_permiso(organizacion_id, 'compras', 'editar'));
+
+-- =============================================================================
+-- 35: Referencia libre en líneas de documentos de venta (presupuestos, pedidos, albaranes, facturas)
+-- =============================================================================
+
+alter table public.documento_lineas
+  add column if not exists referencia text;
