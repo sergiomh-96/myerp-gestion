@@ -31,7 +31,17 @@ export interface NavItemConfig {
 
 const NAV_ITEMS: NavItemConfig[] = [
   { key: "panel", label: es.nav.panel, href: "/panel", implementado: true },
-  { key: "clientes", label: es.nav.clientes, href: "/clientes", modulo: "clientes", implementado: true },
+  {
+    key: "clientes",
+    label: es.nav.clientes,
+    href: "/clientes",
+    modulo: "clientes",
+    implementado: true,
+    children: [
+      { key: "clientes-listado", label: "Clientes", href: "/clientes" },
+      { key: "clientes-leads", label: "Leads", href: "/clientes/leads" },
+    ],
+  },
   { key: "catalogo", label: es.nav.catalogo, href: "/catalogo", modulo: "catalogo", implementado: true },
   { key: "ventas", label: es.nav.ventas, href: "/ventas", modulo: "ventas", implementado: true },
   {
@@ -83,6 +93,7 @@ export function AppSidebar({
   const pathname = usePathname();
   const permSet = new Set(permisos);
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>(() => ({
+    clientes: pathname.startsWith("/clientes"),
     compras: pathname.startsWith("/compras"),
   }));
 

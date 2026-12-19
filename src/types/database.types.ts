@@ -2075,7 +2075,7 @@ export type Database = {
         Row: {
           id: string;
           organizacion_id: string;
-          proveedor: "shopify" | "meta_ads" | "gmail" | "banca";
+          proveedor: "shopify" | "meta_ads" | "gmail" | "banca" | "google_sheets";
           emisor_defecto_id: string | null;
           activa: boolean;
           ajustes: Json;
@@ -2087,7 +2087,7 @@ export type Database = {
         Insert: {
           id?: string;
           organizacion_id: string;
-          proveedor: "shopify" | "meta_ads" | "gmail" | "banca";
+          proveedor: "shopify" | "meta_ads" | "gmail" | "banca" | "google_sheets";
           emisor_defecto_id?: string | null;
           activa?: boolean;
           ajustes?: Json;
@@ -2096,6 +2096,111 @@ export type Database = {
           emisor_defecto_id?: string | null;
           activa?: boolean;
           ajustes?: Json;
+        };
+        Relationships: [];
+      };
+      leads: {
+        Row: {
+          id: string;
+          organizacion_id: string;
+          external_id: string | null;
+          first_name: string | null;
+          last_name: string | null;
+          email: string | null;
+          phone_number: string | null;
+          city: string | null;
+          country: string | null;
+          post_code: string | null;
+          platform: string | null;
+          campaign_id: string | null;
+          campaign_name: string | null;
+          adset_id: string | null;
+          adset_name: string | null;
+          ad_id: string | null;
+          ad_name: string | null;
+          form_id: string | null;
+          form_name: string | null;
+          is_organic: boolean;
+          created_time: string | null;
+          lead_status: string | null;
+          priority: string | null;
+          datos_extra: Json;
+          estado: Database["public"]["Enums"]["estado_lead"];
+          cliente_id: string | null;
+          convertido_en: string | null;
+          notas: string | null;
+          creado_en: string;
+          actualizado_en: string;
+          creado_por: string | null;
+          eliminado_en: string | null;
+        };
+        Insert: {
+          id?: string;
+          organizacion_id: string;
+          external_id?: string | null;
+          first_name?: string | null;
+          last_name?: string | null;
+          email?: string | null;
+          phone_number?: string | null;
+          city?: string | null;
+          country?: string | null;
+          post_code?: string | null;
+          platform?: string | null;
+          campaign_id?: string | null;
+          campaign_name?: string | null;
+          adset_id?: string | null;
+          adset_name?: string | null;
+          ad_id?: string | null;
+          ad_name?: string | null;
+          form_id?: string | null;
+          form_name?: string | null;
+          is_organic?: boolean;
+          created_time?: string | null;
+          lead_status?: string | null;
+          priority?: string | null;
+          datos_extra?: Json;
+          estado?: Database["public"]["Enums"]["estado_lead"];
+          cliente_id?: string | null;
+          convertido_en?: string | null;
+          notas?: string | null;
+          creado_en?: string;
+          actualizado_en?: string;
+          creado_por?: string | null;
+          eliminado_en?: string | null;
+        };
+        Update: {
+          id?: string;
+          organizacion_id?: string;
+          external_id?: string | null;
+          first_name?: string | null;
+          last_name?: string | null;
+          email?: string | null;
+          phone_number?: string | null;
+          city?: string | null;
+          country?: string | null;
+          post_code?: string | null;
+          platform?: string | null;
+          campaign_id?: string | null;
+          campaign_name?: string | null;
+          adset_id?: string | null;
+          adset_name?: string | null;
+          ad_id?: string | null;
+          ad_name?: string | null;
+          form_id?: string | null;
+          form_name?: string | null;
+          is_organic?: boolean;
+          created_time?: string | null;
+          lead_status?: string | null;
+          priority?: string | null;
+          datos_extra?: Json;
+          estado?: Database["public"]["Enums"]["estado_lead"];
+          cliente_id?: string | null;
+          convertido_en?: string | null;
+          notas?: string | null;
+          creado_en?: string;
+          actualizado_en?: string;
+          creado_por?: string | null;
+          eliminado_en?: string | null;
         };
         Relationships: [];
       };
@@ -2374,6 +2479,7 @@ export type Database = {
         | "emitida"
         | "anulada";
       estado_escandallo: "borrador" | "vigente" | "obsoleto";
+      estado_lead: "nuevo" | "contactado" | "cualificado" | "convertido" | "descartado";
       estado_miembro: "invitado" | "activo" | "desactivado";
       estado_orden_fabricacion:
         | "borrador"

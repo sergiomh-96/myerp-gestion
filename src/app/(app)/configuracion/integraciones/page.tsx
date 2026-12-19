@@ -35,6 +35,11 @@ export default async function IntegracionesPage() {
       endpoint: `${supabaseUrl}/functions/v1/meta-leads-webhook`,
     },
     {
+      nombre: "Google Sheets (Leads)",
+      descripcion: "Sincroniza leads de Meta Ads / TikTok desde Google Sheets en tiempo real.",
+      endpoint: "/api/webhooks/leads",
+    },
+    {
       nombre: "Facturae XML 3.2.2",
       descripcion: "Exportación XML disponible directamente en cada factura emitida.",
       endpoint: "/api/documentos/[id]/facturae",
